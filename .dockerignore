@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+*.db*
+.env
+.git
+.claude
+.impeccable
+test
+scripts

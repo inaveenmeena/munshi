@@ -1,0 +1,30 @@
+{
+  "name": "munshi",
+  "version": "1.0.0",
+  "description": "MUNSHI \u2014 India's voice-first digital accountant for small shopkeepers",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "dev:web": "vite",
+    "pretest": "vite build --logLevel error",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "icons": "node -e \"require('esbuild').buildSync({entryPoints:['scripts/make-icons.jsx'],bundle:true,platform:'node',format:'esm',jsx:'automatic',packages:'external',outfile:'scripts/.icons.mjs'})\" && node scripts/.icons.mjs && rm scripts/.icons.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "sarvamai": "^1.1.23"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.4.6"
+  }
+}

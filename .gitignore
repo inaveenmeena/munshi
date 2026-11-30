@@ -1,0 +1,16 @@
+node_modules/
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
+.claude/settings.local.json
+dist/
+.agents/
+.impeccable/
+.claude/*
+!.claude/launch.json
+skills-lock.json
+scripts/.icons.mjs
+scripts/*.wav

@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "munshi",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["start"],
+      "port": 3000
+    },
+    {
+      "name": "munshi-nokey",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["MUNSHI_SKIP_DOTENV=1", "PORT=3001", "MUNSHI_DB_PATH=./data/nokey.db", "npm", "start"],
+      "port": 3001
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+services:
+  munshi:
+    build: .
+    image: munshi:latest
+    ports:
+      - "3000:3000"
+    environment:
+      # All optional. The app starts and works without any keys.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MUNSHI_LLM_MODEL: ${MUNSHI_LLM_MODEL:-claude-haiku-5-5}
+      MUNSHI_SEED_SAMPLE: ${MUNSHI_SEED_SAMPLE:-true}
+      MUNSHI_ALLOW_RESET: ${MUNSHI_ALLOW_RESET:-true}
+    volumes:
+      - munshi-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  munshi-data:

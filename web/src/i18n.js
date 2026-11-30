@@ -1,0 +1,138 @@
+// Localisation. Every interface string lives here, in four registers:
+// hi (Devanagari Hindi), hinglish (Roman Hindi), en, ta (Tamil).
+// Server answers arrive as { hi, hinglish, en }; Tamil falls back to English.
+
+export const LANGS = [
+  { id: 'hi', label: 'हिंदी', speech: 'hi-IN' },
+  { id: 'hinglish', label: 'Hinglish', speech: 'hi-IN' },
+  { id: 'en', label: 'English', speech: 'en-IN' },
+  { id: 'ta', label: 'தமிழ்', speech: 'ta-IN' },
+];
+
+const s = (hi, hinglish, en, ta) => ({ hi, hinglish, en, ta });
+
+export const STR = {
+  greet: s('नमस्ते! बताइए, आज दुकान में क्या हुआ?', 'Namaste! Bataiye, aaj dukaan mein kya hua?', 'Namaste! Tell me what happened in the shop today.', 'வணக்கம்! இன்று கடையில் என்ன நடந்தது?'),
+  greetDone: s('आज {n} एंट्री दर्ज हुईं। और क्या हुआ?', 'Aaj {n} entries darj huin. Aur kya hua?', '{n} entries recorded today. What else happened?', 'இன்று {n} பதிவுகள். வேறு என்ன?'),
+  tapToSpeak: s('दबाकर बोलिए', 'Dabakar boliye', 'Tap and speak', 'தட்டி பேசுங்கள்'),
+  listening: s('सुन रहा हूँ…', 'Sun raha hoon…', 'Listening…', 'கேட்கிறேன்…'),
+  thinking: s('समझ रहा हूँ…', 'Samajh raha hoon…', 'Working it out…', 'புரிந்துகொள்கிறேன்…'),
+  stopHint: s('बोलकर रुकिए, या दोबारा दबाइए', 'Bolkar rukiye, ya dobara dabaiye', 'Pause when done, or tap again', 'பேசி முடித்ததும் நிறுத்துங்கள்'),
+  typeInstead: s('लिखकर बताइए', 'Likhkar bataiye', 'Type instead', 'தட்டச்சு செய்யுங்கள்'),
+  send: s('भेजें', 'Bhejein', 'Send', 'அனுப்பு'),
+  trySaying: s('ऐसे बोलकर देखिए', 'Aise bolkar dekhiye', 'Try saying', 'இப்படிச் சொல்லுங்கள்'),
+  today: s('आज', 'Aaj', 'Today', 'இன்று'),
+  sales: s('आज की बिक्री', 'Aaj ki bikri', "Today's sales", 'இன்றைய விற்பனை'),
+  cashIn: s('नकद आया', 'Nakad aaya', 'Cash in', 'பணம் வந்தது'),
+  creditGiven: s('उधार दिया', 'Udhaar diya', 'Given on credit', 'கடன் கொடுத்தது'),
+  collected: s('वसूली', 'Vasooli', 'Collected', 'வசூல்'),
+  spent: s('खर्चा + माल', 'Kharcha + maal', 'Spent + stock', 'செலவு + சரக்கு'),
+  owed: s('बाकी उधार', 'Baaki udhaar', 'Udhaar pending', 'நிலுவைக் கடன்'),
+  owedFrom: s('{n} ग्राहकों से लेने हैं', '{n} customers se lene hain', '{n} customers owe you', '{n} வாடிக்கையாளர்கள்'),
+  notProfit: s('बिक्री मुनाफ़ा नहीं है', 'Bikri munafa nahi hai', 'Sales are not profit', 'விற்பனை லாபம் அல்ல'),
+  quick: s('जल्दी करें', 'Jaldi karein', 'Quick actions', 'விரைவு செயல்கள்'),
+  qSale: s('बिक्री', 'Bikri', 'Sale', 'விற்பனை'),
+  qCredit: s('उधार लिखें', 'Udhaar likhein', 'Add udhaar', 'கடன் எழுது'),
+  qPayment: s('पैसे आए', 'Paise aaye', 'Payment in', 'பணம் வந்தது'),
+  qExpense: s('खर्चा', 'Kharcha', 'Expense', 'செலவு'),
+  attention: s('ध्यान दें', 'Dhyaan dein', 'Needs attention', 'கவனிக்கவும்'),
+  lowStock: s('{n} सामान कम हैं', '{n} samaan kam hain', '{n} items running low', '{n} பொருட்கள் குறைவு'),
+  topOwes: s('{name} पर सबसे ज़्यादा {amt} बाकी', '{name} par sabse zyada {amt} baaki', '{name} owes the most: {amt}', '{name} அதிகம்: {amt}'),
+  entriesToday: s('आज की एंट्री', 'Aaj ki entries', "Today's entries", 'இன்றைய பதிவுகள்'),
+  seeAll: s('सब देखें', 'Sab dekhein', 'See all', 'அனைத்தும்'),
+  noEntries: s('आज अभी कोई एंट्री नहीं। माइक दबाकर बोलिए।', 'Aaj abhi koi entry nahi. Mic dabakar boliye.', 'No entries yet today. Tap the mic and speak.', 'இன்று பதிவுகள் இல்லை.'),
+  navToday: s('आज', 'Aaj', 'Today', 'இன்று'),
+  navKhata: s('खाता', 'Khata', 'Khata', 'கணக்கு'),
+  navHisaab: s('हिसाब', 'Hisaab', 'Report', 'அறிக்கை'),
+  navStock: s('माल', 'Maal', 'Stock', 'சரக்கு'),
+  speak: s('बोलिए', 'Boliye', 'Speak', 'பேசு'),
+  confirm: s('सही है', 'Sahi hai', 'Confirm', 'சரி'),
+  edit: s('बदलें', 'Badlein', 'Edit', 'மாற்று'),
+  cancel: s('रद्द करें', 'Cancel', 'Cancel', 'ரத்து'),
+  close: s('बंद करें', 'Band karein', 'Close', 'மூடு'),
+  saving: s('सेव हो रहा है…', 'Save ho raha hai…', 'Saving…', 'சேமிக்கிறது…'),
+  saved: s('दर्ज हो गया', 'Darj ho gaya', 'Saved', 'சேமிக்கப்பட்டது'),
+  queuedNote: s('इंटरनेट नहीं — फ़ोन में रखा है, कनेक्शन आते ही सेव होगा। अभी हिसाब में नहीं जुड़ा।', 'Internet nahi — phone mein rakha hai, connection aate hi save hoga. Abhi hisaab mein nahi juda.', 'No internet — kept on this phone, will save when back online. Not in your totals yet.', 'இணையம் இல்லை — இணைந்ததும் சேமிக்கப்படும்.'),
+  failed: s('सेव नहीं हुआ', 'Save nahi hua', 'Not saved', 'சேமிக்கவில்லை'),
+  retry: s('फिर कोशिश करें', 'Phir koshish karein', 'Try again', 'மீண்டும்'),
+  reverse: s('गलत है? वापस लें', 'Galat hai? Wapas lein', 'Wrong? Reverse', 'தவறா? திரும்பு'),
+  cancelled: s('रद्द किया — सेव नहीं हुआ', 'Cancel kiya — save nahi hua', 'Cancelled — not saved', 'ரத்து — சேமிக்கவில்லை'),
+  saveAll: s('सब सही है ({n})', 'Sab sahi hai ({n})', 'All correct ({n})', 'அனைத்தும் சரி ({n})'),
+  online: s('ऑनलाइन', 'Online', 'Online', 'இணைப்பில்'),
+  offline: s('ऑफ़लाइन', 'Offline', 'Offline', 'இணைப்பில்லை'),
+  pendingSync: s('{n} सेव बाकी', '{n} save baaki', '{n} to sync', '{n} நிலுவை'),
+  syncedToast: s('{n} एंट्री सेव हो गईं', '{n} entries save ho gayin', '{n} entries synced', '{n} பதிவுகள் சேமிக்கப்பட்டன'),
+  offlineBanner: s('इंटरनेट नहीं है। आप एंट्री कर सकते हैं — वे फ़ोन में रहेंगी और कनेक्शन आते ही सेव होंगी।', 'Internet nahi hai. Aap entry kar sakte hain — woh phone mein rahengi aur connection aate hi save hongi.', 'You are offline. Entries you confirm stay on this phone and save when you are back online.', 'இணையம் இல்லை. இணைந்ததும் பதிவுகள் சேமிக்கப்படும்.'),
+  myShop: s('मेरी दुकान', 'Meri Dukaan', 'My Shop', 'என் கடை'),
+  boardSub: s('मुंशी · रोज़ का हिसाब', 'MUNSHI · ROZ KA HISAAB', 'MUNSHI · DAILY ACCOUNTS', 'முன்ஷி · தினசரி கணக்கு'),
+  shopName: s('दुकान का नाम', 'Dukaan ka naam', 'Shop name', 'கடையின் பெயர்'),
+  todayHisaab: s('आज का हिसाब', 'Aaj ka hisaab', "Today's accounts", 'இன்றைய கணக்கு'),
+  khataTitle: s('खाता', 'Khata', 'Customer khata', 'வாடிக்கையாளர் கணக்கு'),
+  search: s('नाम खोजें', 'Naam khojein', 'Search name', 'பெயர் தேடு'),
+  addCustomer: s('नया ग्राहक', 'Naya grahak', 'New customer', 'புதிய வாடிக்கையாளர்'),
+  owes: s('बाकी', 'Baaki', 'Owes', 'நிலுவை'),
+  advance: s('एडवांस', 'Advance', 'Advance', 'முன்பணம்'),
+  fullLedger: s('पूरा खाता — कुछ भी मिटाया नहीं जाता', 'Poora khata — kuch bhi mitaya nahi jaata', 'Full ledger — nothing is ever deleted', 'முழு கணக்கு'),
+  hisaabTitle: s('हिसाब', 'Hisaab', 'Report', 'அறிக்கை'),
+  yesterday: s('कल', 'Kal', 'Yesterday', 'நேற்று'),
+  week: s('7 दिन', '7 din', '7 days', '7 நாள்'),
+  readAloud: s('हिसाब सुनाओ', 'Hisaab sunao', 'Read aloud', 'படித்துக் காட்டு'),
+  allEntries: s('सारी एंट्री', 'Saari entries', 'All entries', 'அனைத்து பதிவுகள்'),
+  stockTitle: s('माल', 'Maal', 'Stock', 'சரக்கு'),
+  stockNote: s('जो गिनती आप बताते हैं वही दिखती है। बिक्री से माल अपने-आप नहीं घटता।', 'Jo ginti aap batate hain wahi dikhti hai. Bikri se maal apne-aap nahi ghatta.', 'Shows the counts you tell Munshi. Sales do not reduce stock automatically.', 'நீங்கள் சொல்லும் எண்ணிக்கை மட்டும்.'),
+  low: s('कम है', 'Kam hai', 'Low', 'குறைவு'),
+  settings: s('सेटिंग्स', 'Settings', 'Settings', 'அமைப்புகள்'),
+  language: s('भाषा', 'Bhasha', 'Language', 'மொழி'),
+  sound: s('आवाज़ में जवाब', 'Awaaz mein jawab', 'Spoken replies', 'குரல் பதில்'),
+  whatsLive: s('क्या चालू है', 'Kya chaalu hai', "What's live", 'என்ன இயங்குகிறது'),
+  demo: s('डेमो वाक्य', 'Demo vaakya', 'Demo phrases', 'டெமோ'),
+  demoNote: s('ये सिम्युलेटेड इनपुट हैं, असली आवाज़ नहीं। फिर भी हर एंट्री आपकी पुष्टि के बाद ही सेव होती है।', 'Yeh simulated input hain, asli awaaz nahi. Phir bhi har entry aapki pushti ke baad hi save hoti hai.', 'These are simulated inputs, not live speech. Every entry still needs your confirmation.', 'இவை மாதிரி உள்ளீடுகள்.'),
+  resetDemo: s('डेमो डेटा फिर से भरें', 'Demo data dobara bharein', 'Reset demo data', 'டெமோ மீட்டமை'),
+  amount: s('रकम (₹)', 'Rakam (₹)', 'Amount (₹)', 'தொகை (₹)'),
+  customer: s('ग्राहक', 'Grahak', 'Customer', 'வாடிக்கையாளர்'),
+  newName: s('नए ग्राहक का नाम', 'Naye grahak ka naam', 'New customer name', 'புதிய பெயர்'),
+  date: s('तारीख़', 'Taareekh', 'Date', 'தேதி'),
+  category: s('खर्चा किस पर', 'Kharcha kis par', 'Spent on', 'எதற்கு'),
+  save: s('सेव करें', 'Save karein', 'Save', 'சேமி'),
+  sample: s('नमूना', 'Namoona', 'Sample', 'மாதிரி'),
+  fromRecords: s('आपके रिकॉर्ड से गिना गया', 'Aapke record se gina gaya', 'From your saved records', 'உங்கள் பதிவுகளிலிருந்து'),
+  ai: s('AI ने समझा — एक बार देख लीजिए', 'AI ne samjha — ek baar dekh lijiye', 'Read by AI — please check once', 'AI புரிந்தது — சரிபார்க்கவும்'),
+  heard: s('आपने कहा', 'Aapne kaha', 'You said', 'நீங்கள் சொன்னது'),
+  typedLabel: s('लिखा गया', 'Likha gaya', 'Typed', 'தட்டச்சு'),
+  demoLabel: s('डेमो — असली आवाज़ नहीं', 'Demo — asli awaaz nahi', 'Demo — not live speech', 'டெமோ'),
+  micBlocked: s('माइक की इजाज़त नहीं मिली। ब्राउज़र सेटिंग में माइक चालू करें, या लिखकर बताइए।', 'Mic ki ijaazat nahi mili. Browser setting mein mic chaalu karein, ya likhkar bataiye.', 'Microphone permission was denied. Allow it in browser settings, or type instead.', 'மைக் அனுமதி இல்லை.'),
+  noSpeech: s('इस ब्राउज़र में बोलकर लिखना उपलब्ध नहीं। लिखकर बताइए।', 'Is browser mein bolkar likhna available nahi. Likhkar bataiye.', 'Speech is not available in this browser. Please type.', 'இந்த உலாவியில் பேச்சு இல்லை.'),
+  notUnderstood: s('माफ़ कीजिए, समझ नहीं आया। फिर से बोलिए, जैसे "मोहन ने 300 वापस दिए"।', 'Maaf kijiye, samajh nahi aaya. Phir se boliye, jaise "Mohan ne 300 wapas diye".', 'Sorry, I did not understand. Try again, e.g. "Mohan ne 300 wapas diye".', 'மன்னிக்கவும், புரியவில்லை.'),
+  nothingPending: s('अभी कोई एंट्री पुष्टि के लिए नहीं है।', 'Abhi koi entry pushti ke liye nahi hai.', 'Nothing is waiting for confirmation.', 'உறுதிப்படுத்த எதுவும் இல்லை.'),
+  cancelledAll: s('ठीक है, रद्द कर दिया। कुछ सेव नहीं हुआ।', 'Theek hai, cancel kar diya. Kuch save nahi hua.', 'Okay, cancelled. Nothing was saved.', 'சரி, ரத்து செய்தேன்.'),
+};
+
+export const TYPE = {
+  cash_sale: s('नकद बिक्री', 'Nakad bikri', 'Cash sale', 'பண விற்பனை'),
+  credit_sale: s('उधार', 'Udhaar', 'Udhaar (credit)', 'கடன்'),
+  collection: s('वसूली', 'Vasooli', 'Payment received', 'வசூல்'),
+  expense: s('खर्चा', 'Kharcha', 'Expense', 'செலவு'),
+  stock_purchase: s('माल ख़रीद', 'Maal kharid', 'Stock bought', 'சரக்கு வாங்கியது'),
+  stock_add: s('माल आया', 'Maal aaya', 'Stock arrived', 'சரக்கு வந்தது'),
+  stock_set: s('माल गिनती', 'Maal ginti', 'Stock count', 'சரக்கு எண்ணிக்கை'),
+  reversal: s('वापसी एंट्री', 'Reversal entry', 'Reversal', 'திருப்பம்'),
+  reverse: s('एंट्री वापस लें', 'Entry wapas lein', 'Reverse entry', 'பதிவை திருப்பு'),
+  null: s('किस तरह की एंट्री?', 'Kis tarah ki entry?', 'Which kind of entry?', 'எந்த வகை?'),
+};
+
+export const CATEGORY = {
+  rent: s('किराया', 'Kiraya', 'Rent', 'வாடகை'), electricity: s('बिजली', 'Bijli', 'Electricity', 'மின்சாரம்'),
+  salary: s('तनख्वाह', 'Tankhwah', 'Salary', 'சம்பளம்'), transport: s('भाड़ा', 'Bhada', 'Transport', 'போக்குவரத்து'),
+  'chai-nashta': s('चाय-नाश्ता', 'Chai-nashta', 'Tea & snacks', 'டீ'), repair: s('मरम्मत', 'Marammat', 'Repair', 'பழுது'),
+  packaging: s('थैली', 'Thaili', 'Packaging', 'பை'), 'phone-internet': s('रिचार्ज', 'Recharge', 'Phone', 'போன்'),
+  stock: s('माल ख़रीद', 'Maal kharid', 'Stock', 'சரக்கு'), other: s('अन्य', 'Anya', 'Other', 'மற்றவை'),
+};
+
+/** Pick a string for the language; fill {vars}. Accepts STR entries or server text objects. */
+export function tr(obj, lang, vars) {
+  if (!obj) return '';
+  if (typeof obj === 'string') return obj;
+  let out = obj[lang] ?? (lang === 'ta' ? obj.en : undefined) ?? obj.hinglish ?? obj.en ?? '';
+  if (vars) for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, v);
+  return out;
+}
