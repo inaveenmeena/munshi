@@ -14,3 +14,4 @@ dist/
 skills-lock.json
 scripts/.icons.mjs
 scripts/*.wav
+voice-audition/

@@ -15,7 +15,13 @@ export async function understand(db, { text, context = {}, today = istDate(), us
 
   // Short control words and slip answers are handled instantly by the rules (no API cost).
   const quick = rules.kind === 'command' || rules.kind === 'fill' || rules.kind === 'empty';
-  if (!quick && useLlm && llmConfigured()) {
+  // Fast path: a plain entry the rules are certain about (amount heard, known or no customer,
+  // no ambiguity) is shown at once; Haiku agreed on all such phrases in our eval and only adds
+  // ~2-3 s. Anything unclear, and every question, still goes to Haiku.
+  const certain = rules.kind === 'proposals' && rules.proposals.length > 0 && rules.proposals.every(
+    (p) => p.amount != null && !(p.issues || []).length && (!p.customer || ['matched', 'none'].includes(p.customer.status)),
+  );
+  if (!quick && !certain && useLlm && llmConfigured()) {
     const t0 = Date.now();
     try {
       const ai = await brain(db, { text, context, today, rules });

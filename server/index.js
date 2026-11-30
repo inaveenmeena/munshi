@@ -6,11 +6,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Readable } from 'node:stream';
 import { openDb, seedSample } from './db.js';
 import * as L from './ledger.js';
 import { understand } from './understand.js';
 import { answerQuery } from './answers.js';
-import { transcribe, speak, sarvamConfigured, SpeechError } from './speech.js';
+import { transcribe, speakStream, sarvamConfigured, SpeechError } from './speech.js';
 import { llmConfigured } from './brain.js';
 import { istDate, addDays } from './time.js';
 
@@ -102,7 +103,7 @@ route('GET', '/api/config', () => ({
   },
   llm: {
     configured: llmConfigured(),
-    message: llmConfigured() ? 'Claude Haiku reads every sentence; rules check it' : 'ANTHROPIC_API_KEY not set — rules-based understanding only',
+    message: llmConfigured() ? 'Claude Haiku reads questions and unclear entries; rules check it' : 'ANTHROPIC_API_KEY not set — rules-based understanding only',
   },
   allow_reset: ALLOW_RESET,
   business_date: istDate(),
@@ -166,7 +167,7 @@ route('POST', '/api/stt', async ({ req, url }) => {
 route('POST', '/api/tts', async ({ req }) => {
   const body = await json(req);
   if (!body.text) throw new HttpError(400, 'empty', 'Nothing to speak');
-  return speak(body.text, body.language || 'hi-IN');
+  return speakStream(body.text, body.language || 'hi-IN');
 });
 
 route('POST', '/api/demo/reset', async ({ req }) => {
@@ -212,6 +213,11 @@ export const server = http.createServer(async (req, res) => {
     try {
       const out = await r.handler({ req, url, params: m.groups || {} });
       if (Array.isArray(out) && typeof out[0] === 'number') return send(res, out[0], out[1]);
+      if (out?.stream) {
+        res.writeHead(200, { 'content-type': out.type, 'cache-control': 'no-store' });
+        Readable.fromWeb(out.stream).on('error', () => res.destroy()).pipe(res);
+        return;
+      }
       return send(res, 200, out);
     } catch (e) {
       if (e instanceof L.LedgerError) return send(res, 400, { error: { code: e.code, message: e.message, field: e.field } });

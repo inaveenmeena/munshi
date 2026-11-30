@@ -8,7 +8,12 @@ const BASE = process.env.SARVAM_BASE_URL || 'https://api.sarvam.ai';
 const STT_MODEL = process.env.SARVAM_STT_MODEL || 'saaras:v4';
 const STT_MODE = process.env.SARVAM_STT_MODE || 'transcribe'; // transcribe | codemix | translit | translate
 const TTS_MODEL = process.env.SARVAM_TTS_MODEL || 'bulbul:v4-flash';
-const TTS_SPEAKER = process.env.SARVAM_TTS_SPEAKER || ''; // empty = model default (shubh_enhi_ads on v4-flash)
+// Munshi's voice: Sarvam persona chosen by ear from ~40 auditioned Hindi voices.
+// Pace is set so a typical line plays at "counter pace" (~5 syllables/s): quick
+// enough for a rush at the shop, still clear. All three are overridable via env.
+const TTS_SPEAKER = process.env.SARVAM_TTS_SPEAKER || 'vipul_hi_social';
+const TTS_PACE = Number(process.env.SARVAM_TTS_PACE || 1.3); // 0.5–2.0
+const TTS_PITCH = Number(process.env.SARVAM_TTS_PITCH || 0); // -0.5 (deeper) – 0.5
 
 export class SpeechError extends Error {
   constructor(code, message, status = 502) {
@@ -92,19 +97,44 @@ export async function transcribe(audio, contentType = 'audio/wav', language = 'u
   return out;
 }
 
-export async function speak(text, language = 'hi-IN') {
+/**
+ * Streams Munshi's voice as MP3 from Sarvam's streaming endpoint, so playback
+ * can start on the first bytes (~0.3 s) instead of after a full WAV (~1.4 s).
+ * Returns a web ReadableStream of audio/mpeg.
+ */
+export async function speakStream(text, language = 'hi-IN') {
   const k = key();
-  const r = await call('/text-to-speech', {
-    method: 'POST',
-    headers: { 'api-subscription-key': k, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text: String(text).slice(0, 2400),
-      language_code: language,
-      model: TTS_MODEL,
-      ...(TTS_SPEAKER ? { speaker: TTS_SPEAKER } : {}),
-    }),
-  });
-  const audio = r.audios?.[0];
-  if (!audio) throw new SpeechError('provider_error', 'Speech service returned no audio');
-  return { audio_base64: audio, mime: 'audio/wav' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  let res;
+  try {
+    res = await fetch(BASE + '/text-to-speech/stream', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { 'api-subscription-key': k, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text: String(text).slice(0, 2400),
+        language_code: language,
+        model: TTS_MODEL,
+        speaker: TTS_SPEAKER,
+        // very short lines ("कितने रुपये?") sound rushed at counter pace, so slow them a little
+        pace: String(text).length < 25 ? Math.min(TTS_PACE, 1.1) : TTS_PACE,
+        pitch: TTS_PITCH,
+        output_audio_codec: 'mp3',
+        output_audio_bitrate: '64k',
+      }),
+    });
+  } catch (e) {
+    clearTimeout(timer);
+    throw new SpeechError(e.name === 'AbortError' ? 'timeout' : 'network', e.name === 'AbortError' ? 'Speech service took too long' : `Could not reach speech service: ${e.message}`, e.name === 'AbortError' ? 504 : 502);
+  }
+  if (!res.ok || !res.body) {
+    clearTimeout(timer);
+    const body = await res.text().catch(() => '');
+    const why = res.status === 403 ? 'API key rejected' : res.status === 402 ? 'Sarvam credits used up' : res.status === 429 ? 'Sarvam rate limit hit' : `failed (${res.status})`;
+    throw new SpeechError('provider_error', `Sarvam TTS: ${why}. ${body.slice(0, 160)}`, 502);
+  }
+  // the timer only guards the connection; once audio flows, let it finish
+  clearTimeout(timer);
+  return { stream: res.body, type: res.headers.get('content-type') || 'audio/mpeg' };
 }

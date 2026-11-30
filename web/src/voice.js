@@ -126,7 +126,8 @@ function listenSarvam(lang, cb) {
   return ctrl;
 }
 
-// Stop recording after ~1.6 s of quiet once the person has started speaking.
+// Stop recording after ~1.2 s of quiet once the person has started speaking
+// (long enough for a mid-sentence pause, short enough to feel quick).
 function watchSilence(stream, onSilence) {
   try {
     const ac = new AudioContext();
@@ -143,7 +144,7 @@ function watchSilence(stream, onSilence) {
       for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
       const now = performance.now();
       if (peak > 14) { spoke = true; quietSince = now; }
-      else if (spoke && now - quietSince > 1600) { clearInterval(iv); onSilence(); }
+      else if (spoke && now - quietSince > 1200) { clearInterval(iv); onSilence(); }
     }, 120);
     return { stop() { clearInterval(iv); ac.close().catch(() => {}); } };
   } catch {
@@ -180,38 +181,86 @@ async function toWav16k(blob) {
 // ----------------------------------------------------------------- output
 
 let currentAudio = null;
+let currentFetch = null;
 
 export function stopSpeaking() {
-  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  currentFetch?.abort(); currentFetch = null;
+  if (currentAudio) { currentAudio.pause(); currentAudio.removeAttribute('src'); currentAudio = null; }
   if (window.speechSynthesis) window.speechSynthesis.cancel();
+}
+
+// "₹1,500" is read as "1,500 rupaye" (Hindi word order), dashes become pauses.
+function forSpeech(text, lang) {
+  const word = lang.startsWith('hi') ? 'रुपये' : 'rupees';
+  return String(text)
+    .replace(/−?₹\s?(\d+(?:,\d+)*(?:\.\d+)?)/g, (_, n) => `${n} ${word}`)
+    .replace(/₹/g, ` ${word} `)
+    .replace(/\s*—\s*/g, ', ');
+}
+
+// Plays an MP3 response as it arrives (MediaSource), so Munshi starts talking
+// on the first bytes; falls back to playing the whole file once downloaded.
+async function playStream(res, onStart) {
+  const type = res.headers.get('content-type') || 'audio/mpeg';
+  const audio = new Audio();
+  currentAudio = audio;
+  const started = new Promise((r) => { audio.onplaying = () => { onStart?.(); r(); }; });
+  const ended = new Promise((r) => { audio.onended = r; audio.onerror = r; });
+  if (window.MediaSource?.isTypeSupported?.(type) && res.body) {
+    const ms = new MediaSource();
+    audio.src = URL.createObjectURL(ms);
+    await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
+    const sb = ms.addSourceBuffer(type);
+    const reader = res.body.getReader();
+    let playing = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || currentAudio !== audio) break;
+      if (sb.updating) await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+      sb.appendBuffer(value);
+      await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
+      if (!playing) { playing = true; audio.play().catch(() => {}); }
+    }
+    if (ms.readyState === 'open') { try { ms.endOfStream(); } catch {} }
+  } else {
+    audio.src = URL.createObjectURL(await res.blob());
+    audio.play().catch(() => {});
+  }
+  await Promise.race([ended, started.then(() => ended)]);
 }
 
 /** Speak text. Resolves when finished (or immediately if nothing can speak). */
 export async function say(text, { lang = 'hi-IN', useSarvam = false, onStart, onEnd } = {}) {
   stopSpeaking();
-  const clean = String(text).replace(/₹/g, ' rupaye ').replace(/—/g, ', ');
+  const clean = forSpeech(text, lang);
   if (useSarvam) {
     try {
-      const res = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: clean, language: lang }) });
+      const ctrl = new AbortController();
+      currentFetch = ctrl;
+      const res = await fetch('/api/tts', { method: 'POST', signal: ctrl.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: clean, language: lang }) });
       if (res.ok) {
-        const { audio_base64, mime } = await res.json();
-        currentAudio = new Audio(`data:${mime};base64,${audio_base64}`);
-        onStart?.();
-        await new Promise((r) => { currentAudio.onended = r; currentAudio.onerror = r; currentAudio.play().catch(r); });
+        await playStream(res, onStart);
+        if (currentFetch === ctrl) currentFetch = null;
         currentAudio = null;
         onEnd?.();
         return;
       }
-    } catch { /* fall through to browser voice */ }
+    } catch (e) {
+      if (e.name === 'AbortError') { onEnd?.(); return; } // interrupted by newer speech
+      /* otherwise fall through to the browser voice */
+    }
   }
   if (!window.speechSynthesis) { onEnd?.(); return; }
   await new Promise((resolve) => {
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = lang;
     const voices = speechSynthesis.getVoices();
-    const v = voices.find((x) => x.lang === lang) || voices.find((x) => x.lang?.startsWith(lang.split('-')[0]));
+    // prefer a male Indian voice for Munshi when the device has one
+    const local = voices.filter((x) => x.lang === lang || x.lang?.startsWith(lang.split('-')[0]));
+    const v = local.find((x) => /male|madhur|hemant|prabhat|rishi|ravi/i.test(x.name) && !/female/i.test(x.name)) || local[0];
     if (v) u.voice = v;
-    u.rate = 1;
+    u.rate = 1.05;
+    u.pitch = 0.9;
     let done = false;
     const finish = () => { if (done) return; done = true; clearTimeout(guard); onEnd?.(); resolve(); };
     // Some browsers never fire onend (no voice installed, background tab).

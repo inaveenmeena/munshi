@@ -65,7 +65,7 @@ The app is served on `3000:3000`. Data persists in the `munshi-data` volume acro
 | `SARVAM_API_KEY` | No | Live Indian-language STT (`saaras:v4`) and TTS (`bulbul:v4-flash`). If unset, Settings notes `"SARVAM_API_KEY not set"` and the app uses browser speech. |
 | `ANTHROPIC_API_KEY` | No | Claude Haiku as an optional understanding layer, verified by the rules engine. If unset, the deterministic rules engine runs on its own. |
 | `MUNSHI_LLM_MODEL` | No | Default `claude-haiku-5-5`. |
-| `SARVAM_STT_MODEL`, `SARVAM_TRANSLATE_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | No | Override Sarvam model/speaker defaults. |
+| `SARVAM_STT_MODEL`, `SARVAM_TRANSLATE_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER`, `SARVAM_TTS_PACE`, `SARVAM_TTS_PITCH` | No | Override Sarvam models and Munshi's voice (default persona `vipul_hi_social`, pace 1.3). |
 | `PORT` | No | Default `3000`. |
 | `MUNSHI_DB_PATH` | No | Default `./data/munshi.db`. |
 | `MUNSHI_SEED_SAMPLE` | No | `true` (default) seeds labelled sample data on first start. |
@@ -87,9 +87,9 @@ All keys stay strictly on the server. The browser only calls `/api/*`.
 |---|---|
 | Speech-to-text | **Live.** Sarvam `saaras:v4` with `SARVAM_API_KEY`, otherwise browser `SpeechRecognition` (Chrome, Edge, Android Chrome). |
 | Other Indian languages | **Experimental.** With Sarvam, Tamil, Telugu, Marathi, Bengali and other regional speech is transcribed/translated for parsing. Without keys, Hindi, Hinglish and simple English are understood locally. |
-| Intent and entity extraction | **Live.** With `ANTHROPIC_API_KEY`, Claude Haiku reads sentences using strict tool schemas and read-only ledger tools (`server/brain.js`). A deterministic checker verifies that amounts were heard and customers exist before showing a slip. Without a key, `server/nlu/` handles parsing locally. |
+| Intent and entity extraction | **Live.** With `ANTHROPIC_API_KEY`, Claude Haiku reads questions and any entry the rules are unsure about (clear entries like *"Mohan ne 300 wapas diye"* go straight to a slip, saving 2–3 s), using strict tool schemas and read-only ledger tools (`server/brain.js`). A deterministic checker verifies that amounts were heard and customers exist before showing a slip. Without a key, `server/nlu/` handles parsing locally. |
 | Ledger, balances, reports | **Live.** SQLite and plain SQL. Nothing is computed by an LLM. |
-| Text-to-speech | **Live.** Sarvam `bulbul:v4-flash` with a key, otherwise browser speech synthesis. |
+| Text-to-speech | **Live.** Sarvam `bulbul:v4-flash` streamed as MP3 (playback starts in ~0.3 s) in Munshi's voice (`vipul_hi_social`, paced for a busy counter) with a key, otherwise browser speech synthesis. |
 | Demo phrases | **Simulated input**, explicitly labelled wherever used. |
 
 ## 8. Accounting rules (in `server/ledger.js`)
