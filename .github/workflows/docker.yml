@@ -1,0 +1,67 @@
+# Starts the app exactly the way the judges will: a fresh clone, no .env,
+# no API keys, `docker compose up`, then checks that port 3000 shows Munshi.
+# No secrets are passed to this workflow.
+name: docker compose check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No .env in the repo
+        run: test ! -f .env
+
+      - name: docker compose up (no keys)
+        run: |
+          docker compose version
+          docker compose up -d --build
+
+      - name: Wait for /api/health
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "app did not become healthy"; exit 1
+
+      - name: Main screen is the Munshi app, not a default page
+        run: |
+          html=$(curl -fsS http://localhost:3000/)
+          echo "$html" | grep -q '<div id="root"></div>'
+          echo "$html" | grep -q 'मुंशी'
+          js=$(echo "$html" | grep -o '/assets/[^"]*\.js' | head -1)
+          test -n "$js" && curl -fsS -o /dev/null "http://localhost:3000$js"
+          curl -fsS -o /dev/null http://localhost:3000/manifest.webmanifest
+          curl -fsS -o /dev/null http://localhost:3000/munshi.png
+
+      - name: Keys report "not set" and the app still works
+        run: |
+          cfg=$(curl -fsS http://localhost:3000/api/config); echo "$cfg"
+          echo "$cfg" | grep -q '"sarvam":false'
+          echo "$cfg" | grep -q '"configured":false'
+          echo "$cfg" | grep -q 'SARVAM_API_KEY not set'
+          echo "$cfg" | grep -q 'ANTHROPIC_API_KEY not set'
+          curl -fsS http://localhost:3000/api/snapshot > /dev/null
+          out=$(curl -fsS -X POST http://localhost:3000/api/understand \
+            -H 'content-type: application/json' \
+            -d '{"text":"Ramesh ne 500 ka samaan udhaar liya"}'); echo "$out"
+          echo "$out" | grep -q '"credit_sale"'
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+
+      - name: docker compose down
+        if: always()
+        run: docker compose down -v
