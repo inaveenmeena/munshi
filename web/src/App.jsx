@@ -34,6 +34,7 @@ export function App() {
   const [muted, setMuted] = useState(() => store.get('muted', false));
   const [shop, setShopState] = useState(() => store.get('shop', ''));
   const [tab, setTab] = useState('home');
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]); // a new tab opens at its top
   const [onboarded, setOnboarded] = useState(() => !new URLSearchParams(location.search).has('welcome') && store.get('onboarded', false));
   const [config, setConfig] = useState(null);
   const [engine, setEngine] = useState('none');
@@ -379,11 +380,11 @@ export function App() {
     <div className="shell">
       <header className="top">
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); setTab('home'); }} aria-label="Munshi — home">
-          <ExactLogo size={36} title="" />
+          <ExactLogo head size={40} title="" />
         </a>
         <div className="title">
-          <b lang="hi">{tab === 'home' ? (shop || t('myShop')) : t({ khata: 'navKhata', hisaab: 'navHisaab', stock: 'navStock', entries: 'allEntries' }[tab] || 'navToday')}</b>
-          <span className="date">{shortDate(istToday())}</span>
+          <b lang="hi">{shop || t('myShop')}</b>
+          <span className="date">{shortDate(istToday(), 'long')}</span>
         </div>
         {!online ? (
           <span className="chip off"><Icon name="offline" size={16} />{t('offline')}</span>

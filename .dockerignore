@@ -8,3 +8,5 @@ data
 .impeccable
 test
 scripts
+assets
+*.pdf

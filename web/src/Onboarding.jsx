@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ExactLogo, Munshi, Wordmark } from './Munshi.jsx';
 import { Icon } from './icons.jsx';
 import { LANGS, tr } from './i18n.js';
-import { istToday } from './lib.js';
+import { istToday, shortDate } from './lib.js';
 
 // Welcome + four skippable steps: language → shop name → how a पर्ची works →
 // microphone (explained before the browser asks). Every step has Back and Skip.
@@ -63,19 +63,19 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
             {['hi', 'en'].map((id) => <button key={id} aria-pressed={lang === id} onClick={() => setLang(id)}>{id === 'hi' ? 'हिंदी' : 'English'}</button>)}
           </div>
         </div>
+        <div className="welcome-hero" aria-hidden="true">
+          <ExactLogo size={320} title="" />
+        </div>
         <div className="welcome-stage">
           <span className="welcome-badge">{L({ hi: 'आपका डिजिटल मुनीम', hinglish: 'Aapka Digital Munim', en: 'Your Digital Munim', ta: 'உங்கள் டிஜிட்டல் கணக்காளர்' })}</span>
-          <Wordmark size={56} />
+          <Wordmark size={52} />
           <h1>{L(T.hello)}</h1>
           <p className="lead">{L(T.lead)}</p>
-          <div className="welcome-actions">
-            <button className="btn primary block" onClick={() => setStep(1)}>{L(T.start)}<Icon name="chev" size={20} /></button>
-            <button className="btn block" onClick={onDone}>{L(T.skipAll)}</button>
-            <p className="small muted" style={{ margin: '2px 0 0', textAlign: 'center' }}>{L(T.noData)}</p>
-          </div>
         </div>
-        <div className="welcome-bottom-logo">
-          <ExactLogo size={240} title="Munshi" />
+        <div className="welcome-actions">
+          <button className="btn primary block" onClick={() => setStep(1)}>{L(T.start)}<Icon name="chev" size={20} /></button>
+          <button className="btn block" onClick={onDone}>{L(T.skipAll)}</button>
+          <p className="welcome-note">{L(T.noData)}</p>
         </div>
       </div>
     );
@@ -84,14 +84,15 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
   return (
     <div className="onb">
       <div className="onb-top">
-        <button className="linkbtn" onClick={() => setStep(step - 1)}><Icon name="back" size={18} />{L(T.back)}</button>
-        <span className="mono">{L(T.step)} {step}/4</span>
-        {step < 4 ? <button className="linkbtn" onClick={next}>{L(T.skip)}</button> : <span style={{ width: 48 }} />}
+        <button className="onb-nav" onClick={() => setStep(step - 1)}><Icon name="back" size={18} />{L(T.back)}</button>
+        <span className="onb-count">{L(T.step)} {step}/4</span>
+        {step < 4 ? <button className="onb-nav end" onClick={next}>{L(T.skip)}</button> : <span className="onb-nav" aria-hidden="true" />}
       </div>
 
       <div className="onb-body" style={{ justifyContent: 'flex-start' }}>
         {step === 1 && (
           <>
+            <span className="onb-guide"><Munshi expression="default" size={72} title="" /></span>
             <h1>{L(T.langQ)}</h1>
             <div className="lang-grid" role="group" aria-label={L(T.langQ)}>
               {LANGS.map((x) => (
@@ -106,12 +107,13 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
 
         {step === 2 && (
           <>
+            <span className="onb-guide"><Munshi expression="happy" size={72} title="" /></span>
             <h1>{L(T.shopQ)}</h1>
             <p className="lead" style={{ margin: '8px 0 24px' }}>{L(T.shopNote)}</p>
             <input className="hand" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={L(T.shopPh)} aria-label={L(T.shopQ)} autoFocus enterKeyHint="next" onKeyDown={(e) => e.key === 'Enter' && next()} maxLength={40} />
             <div className="top" style={{ position: 'static', marginTop: 24, border: '1px solid var(--kora-stone-line)', borderRadius: 'var(--r)', background: 'var(--kora-surface)' }} aria-hidden="true">
-              <ExactLogo size={38} title="" />
-              <div className="title"><b>{name.trim() || L(T.shopPh).replace(/^[^:]*:\s*|^e\.g\.\s*/, '')}</b><span className="date">{istToday().split('-').reverse().join('·')}</span></div>
+              <ExactLogo head size={40} title="" />
+              <div className="title"><b>{name.trim() || L(T.shopPh).replace(/^[^:]*:\s*|^e\.g\.\s*/, '')}</b><span className="date">{shortDate(istToday(), 'long')}</span></div>
             </div>
           </>
         )}
@@ -126,7 +128,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
             </div>
             <div className="slip" style={{ marginTop: 24 }} aria-hidden="true">
               <div className="stamp">{L({ hi: 'दर्ज', hinglish: 'Darj', en: 'Saved', ta: 'பதிவு' })}</div>
-              <div className="slip-kind"><span className="tag earth">{L({ hi: 'उधार', hinglish: 'Udhaar', en: 'Credit', ta: 'கடன்' })}</span><span className="slip-no">0043</span></div>
+              <div className="slip-kind"><span className="tag earth">{L({ hi: 'उधार', hinglish: 'Udhaar', en: 'Credit', ta: 'கடன்' })}</span><span className="slip-meta"><span className="slip-no">{L({ hi: 'पर्ची', hinglish: 'Parchi', en: 'Slip', ta: 'சீட்டு' })} 0043</span></span></div>
               <div className="slip-amt num">₹500</div>
               <dl><dt>{L({ hi: 'ग्राहक', hinglish: 'Grahak', en: 'Customer', ta: 'வாடிக்கையாளர்' })}</dt><dd>Ramesh</dd></dl>
             </div>
@@ -135,7 +137,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
 
         {step === 4 && (
           <div style={{ display: 'grid', justifyItems: 'center', textAlign: 'center' }}>
-            <span style={{ marginBottom: 20, display: 'inline-block' }}><Munshi expression={mic === 'ok' ? 'happy' : mic === 'denied' ? 'concerned' : 'listening'} size={138} title="" /></span>
+            <span className="onb-guide big"><Munshi expression={mic === 'ok' ? 'happy' : mic === 'denied' ? 'concerned' : 'listening'} size={150} title="" /></span>
             <h1>{L(T.micQ)}</h1>
             <p className="lead" style={{ marginTop: 8 }}>{mic === 'ok' ? L(T.micOk) : mic === 'denied' ? L(T.micNo) : L(T.micLead)}</p>
           </div>

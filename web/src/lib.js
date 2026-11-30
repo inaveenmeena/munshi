@@ -8,7 +8,10 @@ export const inrR = (rupees) => inr(Math.round((rupees || 0) * 100));
 export const rid = () => 'req_' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2));
 export const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 export const addDays = (ymd, d) => { const [y, m, dd] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + d)).toISOString().slice(0, 10); };
-export const shortDate = (ymd, locale = 'en-IN') => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+// Dates follow the chosen UI language (Hindi month names in हिंदी, Tamil in தமிழ்), Latin digits always.
+const LOCALE = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN', hinglish: 'en-IN' };
+const uiLocale = () => LOCALE[store.get('lang', 'hi')] || 'en-IN';
+export const shortDate = (ymd, month = 'short') => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(uiLocale(), { day: 'numeric', month, timeZone: 'UTC', numberingSystem: 'latn' }); };
 export const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 export const initials = (n = '') => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 

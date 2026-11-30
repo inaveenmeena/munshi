@@ -44,7 +44,8 @@ export function Home({ app }) {
   const examples = ['Ramesh ne 500 ka samaan udhaar liya', 'Aaj ki bikri kitni hui?', 'Mohan ne 300 wapas diye'];
   const live = app.mic === 'listening' || app.mic === 'processing';
 
-  const diffPct = yest?.total_sales > 0 ? Math.round(((s.total_sales - yest.total_sales) / yest.total_sales) * 100) : null;
+  // Compare with yesterday only once today has sales; at opening time a −100% badge would just alarm.
+  const diffPct = yest?.total_sales > 0 && s.total_sales > 0 ? Math.round(((s.total_sales - yest.total_sales) / yest.total_sales) * 100) : null;
   const deltaCls = diffPct > 0 ? 'up' : diffPct < 0 ? 'down' : 'muted-pill';
   const deltaText = diffPct !== null && diffPct !== 0
     ? (diffPct > 0
@@ -124,7 +125,7 @@ export function Home({ app }) {
       {data.todayTx.length ? (
         <div className="ledger">{data.todayTx.slice(0, 10).map((x) => <EntryRow key={x.id} x={x} app={app} />)}</div>
       ) : (
-        <div className="empty"><Munshi expression="default" size={44} title="" /><span>{t('noEntries')}</span></div>
+        <div className="empty"><ExactLogo head size={48} title="" /><span>{t('noEntries')}</span></div>
       )}
     </>
   );

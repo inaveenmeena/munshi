@@ -2,13 +2,13 @@
 
 Direction chosen (30 Nov 2026): **Direction 04 · कोरा स्टूडियो (Kora Studio)** — Jaipur sandstone warmth meets calm Scandinavian fintech craft.
 
-Mode: Operate. Generous limestone breathing room (`#FAF9F6`), soft sand grouping (`#EFECE4`), elevated white confirmation slips (`#FFFFFF`), unframed editorial Munshi integration (`mix-blend-mode: multiply`), and a 68px bottom-center Terracotta Voice Orb.
+Mode: Operate. Generous limestone breathing room (`#FAF9F6`), soft sand grouping (`#EFECE4`), elevated white confirmation slips (`#FFFFFF`), unframed editorial Munshi (transparent PNG cut from `assets/munshi-source.png` by `scripts/make-mascot.py`), and a 68px bottom-center Terracotta Voice Orb.
 
 ## Type
 
 | Role | Family | Use |
 |---|---|---|
-| Primary / Display | Peridot Devanagari / Kohinoor Devanagari / Noto Sans Devanagari (300–700) | All Hindi & Latin UI, hero figures (`tabular-nums`), slips |
+| Primary / Display | Noto Sans Devanagari 300–700 (Google Fonts, open licence) | All Hindi & Latin UI, hero figures (`tabular-nums`), slips |
 | Printed numbering | IBM Plex Mono 500/600 | Bill numbers, date codes |
 | Tamil | Noto Sans Tamil | Fallback for தமிழ் |
 

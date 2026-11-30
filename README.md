@@ -32,7 +32,7 @@ Independent kirana, provision, medical and neighbourhood shops in Tier 2/3 citie
 
 ## Design
 
-**Kora Studio (कोरा स्टूडियो)**: calm daylight craft built with limestone (`#FAF9F6`), sand (`#EFECE4`), indigo (`#273469`), sage (`#356343`), and terracotta (`#B54924`). The brand identity is **Munshi**, a borderless monochrome hand-drawn character (`web/public/logo.png`) paired with an animated SVG mascot component (`Munshi.jsx`) that reflects six live voice states (`default`, `listening`, `thinking`, `speaking`, `happy`, `concerned`), with all motion disabled under `prefers-reduced-motion`. Installable as a PWA; entries confirmed offline queue on the device and sync on reconnect using the same `request_id`.
+**Kora Studio (कोरा स्टूडियो)**: calm daylight craft built with limestone (`#FAF9F6`), sand (`#EFECE4`), indigo (`#273469`), sage (`#356343`), and terracotta (`#B54924`). The brand identity is **Munshi**, a borderless monochrome hand-drawn character (`web/public/munshi.png`) paired with an animated SVG mascot component (`Munshi.jsx`) that reflects six live voice states (`default`, `listening`, `thinking`, `speaking`, `happy`, `concerned`), with all motion disabled under `prefers-reduced-motion`. Installable as a PWA; entries confirmed offline queue on the device and sync on reconnect using the same `request_id`.
 
 ## 3. Run locally
 
@@ -118,7 +118,7 @@ server/
   speech.js       Sarvam STT/TTS (server-side keys)
   brain.js        Claude Haiku with tools + the checker that verifies its proposals
 web/              React + Vite PWA (Munshi.jsx, Onboarding.jsx, Screens.jsx, Sheets.jsx,
-                  i18n.js, lib.js, public/logo.png, public/sw.js)
+                  i18n.js, lib.js, public/munshi.png, public/sw.js)
 DESIGN.md         design direction (Kora Studio)
 test/             node:test suites
 ```

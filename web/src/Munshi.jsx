@@ -113,8 +113,12 @@ export function Munshi({ expression = 'default', size = 64, framed = false, titl
 }
 
 /** Exact Munshi logo image (borderless, unframed). */
-export function ExactLogo({ size = 40, title = 'Munshi', className = '' }) {
-  return <img className={`logo-img ${className}`} src="/logo.png" alt={title} width={size} height={size} />;
+// The hand-drawn source (assets/munshi-source.png) is cut out by scripts/make-mascot.py.
+// Full bust is 648 x 876 (height drives the size); `head` is a square head-and-collar crop for small avatars.
+export function ExactLogo({ size = 40, title = 'Munshi', className = '', head = false }) {
+  if (head) return <img className={`logo-img ${className}`} src="/munshi-head.png" alt={title} width={size} height={size} decoding="async" />;
+  const src = size > 120 ? '/munshi.png' : '/munshi-sm.png';
+  return <img className={`logo-img ${className}`} src={src} alt={title} height={size} width={Math.round(size * 0.74)} decoding="async" />;
 }
 
 /** Hindi wordmark. */

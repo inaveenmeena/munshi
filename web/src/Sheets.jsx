@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Munshi } from './Munshi.jsx';
+import { ExactLogo, Munshi } from './Munshi.jsx';
 import { Icon } from './icons.jsx';
 import { TYPE, CATEGORY, LANGS, tr } from './i18n.js';
 import { api, inr, inrR, rid, istToday, shortDate } from './lib.js';
@@ -122,8 +122,10 @@ function Slip({ c, app }) {
       {c.state === 'saved' && <div className="stamp">{L({ hi: 'दर्ज', hinglish: 'Darj', en: 'Saved', ta: 'பதிவு' })}</div>}
       <div className="slip-kind">
         <span className={`tag ${tone}`}>{L(TYPE[typeKey])}</span>
-        <span className="slip-no">{L({ hi: 'पर्ची', hinglish: 'Parchi', en: 'Slip', ta: 'சீட்டு' })} {c.saved?.id ? billNo(c.saved.id) : '····'}</span>
-        {open && <span className="small muted">{p.business_date && p.business_date !== istToday() ? shortDate(p.business_date) : t('today')}</span>}
+        <span className="slip-meta">
+          <span className="slip-no">{L({ hi: 'पर्ची', hinglish: 'Parchi', en: 'Slip', ta: 'சீட்டு' })} {c.saved?.id ? billNo(c.saved.id) : '····'}</span>
+          {open && <span>{p.business_date && p.business_date !== istToday() ? shortDate(p.business_date) : t('today')}</span>}
+        </span>
       </div>
       {isStock ? <div className="slip-amt indigo num">{p.quantity ?? '?'} <span className="small muted">{p.unit || p.product?.unit}</span></div>
         : a ? <div className={`slip-amt num ${tone || 'indigo'}`}>{inrR(p.amount)}</div>
@@ -275,7 +277,7 @@ function CustomerSheet({ app, payload: id, close }) {
       </div>
       <h3 className="date-h">{t('fullLedger')}</h3>
       {c.history.length ? <div className="ledger" style={{ marginTop: 0 }}>{c.history.map((x) => <EntryRow key={x.id} x={{ ...x, customer_name: null }} app={app} showDate />)}</div>
-        : <div className="empty"><Munshi size={40} title="" />{L({ hi: 'अभी कोई एंट्री नहीं', hinglish: 'Abhi koi entry nahi', en: 'No entries yet', ta: 'பதிவுகள் இல்லை' })}</div>}
+        : <div className="empty"><ExactLogo head size={44} title="" />{L({ hi: 'अभी कोई एंट्री नहीं', hinglish: 'Abhi koi entry nahi', en: 'No entries yet', ta: 'பதிவுகள் இல்லை' })}</div>}
     </Sheet>
   );
 }

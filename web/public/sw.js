@@ -1,8 +1,8 @@
 // Munshi service worker: keeps the app shell available offline.
 // Money data (/api/*) is never cached; confirmed entries made offline are
 // queued by the app itself and sent when the connection returns.
-const CACHE = 'munshi-shell-v3';
-const SHELL = ['/', '/manifest.webmanifest', '/logo.png'];
+const CACHE = 'munshi-shell-v4';
+const SHELL = ['/', '/manifest.webmanifest', '/munshi.png', '/munshi-sm.png', '/favicon.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();

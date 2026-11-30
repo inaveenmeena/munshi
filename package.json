@@ -14,7 +14,7 @@
     "dev:web": "vite",
     "pretest": "vite build --logLevel error",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "icons": "node -e \"require('esbuild').buildSync({entryPoints:['scripts/make-icons.jsx'],bundle:true,platform:'node',format:'esm',jsx:'automatic',packages:'external',outfile:'scripts/.icons.mjs'})\" && node scripts/.icons.mjs && rm scripts/.icons.mjs"
+    "icons": "python3 scripts/make-mascot.py"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
