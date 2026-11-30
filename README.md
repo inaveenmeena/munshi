@@ -5,6 +5,9 @@ Small Business track · Scaler × Wispr Flow: *India Runs on Voice*
 
 A shopkeeper taps the mic and says *"Ramesh ne ₹500 ka samaan udhaar liya"*. Munshi shows a slip (customer, amount, type, and how Ramesh's balance changes), reads it back in Hindi, and saves it only after a "haan". Later they ask *"Sabse zyada udhaar kiska hai?"* and hear the answer, computed from their own ledger.
 
+**Live demo: [munshi-zpab.onrender.com](https://munshi-zpab.onrender.com)** (open it on a phone; tap the mic and speak Hindi or Hinglish)
+<sub>Free hosting: the first visit after ~15 min of no traffic takes up to a minute to wake. Data resets on restart; sample shop data is reloaded.</sub>
+
 [![docker compose check](https://github.com/inaveenmeena/munshi/actions/workflows/docker.yml/badge.svg)](https://github.com/inaveenmeena/munshi/actions/workflows/docker.yml)
 
 ---
