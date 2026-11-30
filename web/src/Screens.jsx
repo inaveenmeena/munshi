@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Munshi } from './Munshi.jsx';
+import { ExactLogo, Munshi } from './Munshi.jsx';
 import { Icon } from './icons.jsx';
 import { TYPE, CATEGORY, tr } from './i18n.js';
 import { inr, initials, istToday, addDays, shortDate, timeOf, api } from './lib.js';
@@ -32,21 +32,10 @@ export function EntryRow({ x, app, showDate = false }) {
 }
 
 // ------------------------------------------------------------------ Home
-// Munshi speaks, one big speak bar, then today written on a bill pad with
-// its pink carbon copy beneath: fixed amount column, black total bar.
-function Line({ label, note, value, zero, onClick }) {
-  const inner = (
-    <>
-      <span className="lab">{label}{note && <small>{note}</small>}</span>
-      <span className={`v num ${zero ? 'zero' : ''}`}>{value}</span>
-    </>
-  );
-  return onClick ? <button className="line" onClick={onClick}>{inner}</button> : <div className="line">{inner}</div>;
-}
-
 export function Home({ app }) {
   const { t, L, data, mood, onMic, handleUtterance, config } = app;
   const s = data.snapshot.today;
+  const yest = data.snapshot.yesterday;
   const mine = data.todayTx.filter((x) => !x.is_sample && x.type !== 'reversal');
   const owe = data.customers.filter((c) => c.balance_paise > 0);
   const top = owe[0];
@@ -54,61 +43,70 @@ export function Home({ app }) {
   const [text, setText] = useState('');
   const examples = ['Ramesh ne 500 ka samaan udhaar liya', 'Aaj ki bikri kitni hui?', 'Mohan ne 300 wapas diye'];
   const live = app.mic === 'listening' || app.mic === 'processing';
-  const pad = String(data.todayTx.length + 1).padStart(4, '0');
-  const money = (p) => ({ value: inr(p), zero: !p });
+
+  const diffPct = yest?.total_sales > 0 ? Math.round(((s.total_sales - yest.total_sales) / yest.total_sales) * 100) : null;
+  const deltaCls = diffPct > 0 ? 'up' : diffPct < 0 ? 'down' : 'muted-pill';
+  const deltaText = diffPct !== null && diffPct !== 0
+    ? (diffPct > 0
+      ? L({ hi: `▲ कल से +${diffPct}% ज़्यादा`, hinglish: `▲ Kal se +${diffPct}% zyada`, en: `▲ +${diffPct}% vs yesterday`, ta: `▲ நேற்றை விட +${diffPct}%` })
+      : L({ hi: `▼ कल से ${Math.abs(diffPct)}% कम`, hinglish: `▼ Kal se ${Math.abs(diffPct)}% kam`, en: `▼ ${Math.abs(diffPct)}% less than yesterday`, ta: `▼ நேற்றை விட ${Math.abs(diffPct)}% குறைவு` }))
+    : `${L({ hi: 'नकद', hinglish: 'Nakad', en: 'Cash', ta: 'பணம்' })} ${inr(s.cash_sales)} · ${L({ hi: 'उधार', hinglish: 'Udhaar', en: 'Credit', ta: 'கடன்' })} ${inr(s.credit_sales)}`;
+
   return (
     <>
-      <section className="voice" aria-label="Munshi">
-        <button className="face" onClick={onMic} aria-label={t('tapToSpeak')}>
-          <Munshi expression={live ? mood : mine.length ? 'happy' : 'default'} size={72} title="" />
-        </button>
-        <p className="says" aria-live="polite">
-          {app.mic === 'listening' ? (<>{app.live ? `“${app.live}”` : t('listening')}<span className="hint">{t('stopHint')}</span></>)
-            : app.mic === 'processing' ? t('thinking') : mine.length ? t('greetDone', { n: mine.length }) : t('greet')}
-        </p>
+      <section className="kora-hero" aria-labelledby="hero-sales-h">
+        <span className="kora-hero-label" id="hero-sales-h">{L({ hi: 'आज की कुल बिक्री', hinglish: 'Aaj ki kul bikri', en: "Today's total sales", ta: 'இன்றைய மொத்த விற்பனை' })}</span>
+        <span className="kora-hero-amt num">{inr(s.total_sales)}</span>
+        <span className={`kora-delta ${deltaCls}`}>{deltaText}</span>
       </section>
-      <button className="speak" data-state={app.mic} onClick={onMic} aria-label={app.mic === 'listening' ? 'Stop' : t('tapToSpeak')}>
-        {app.mic === 'processing' ? <span className="spinner" /> : app.mic === 'listening' ? <span className="dot" /> : <Icon name="mic" size={24} />}
-        {app.mic === 'listening' ? t('stopHint') : t('tapToSpeak')}
-      </button>
-      {!typing && <div className="speak-sub"><button className="linkbtn" onClick={() => setTyping(true)}><Icon name="keyboard" size={18} />{t('typeInstead')}</button></div>}
-      {typing && (
-        <form className="compose" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { handleUtterance(text.trim(), 'typed'); setText(''); } }}>
-          <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('typeInstead')} aria-label={t('typeInstead')} autoFocus enterKeyHint="send" />
-          <button className="btn primary icon" type="submit" aria-label={t('send')}><Icon name="send" /></button>
-        </form>
-      )}
-      {!mine.length && (
-        <div className="try">
-          <span className="try-label">{t('trySaying')}{config?.allow_reset ? ` · ${t('demoLabel')}` : ''}</span>
-          {examples.map((q) => <button key={q} onClick={() => handleUtterance(q, 'demo')}>“{q}”</button>)}
-        </div>
-      )}
 
-      <section className="pad" aria-labelledby="pad-h">
-        <div className="sheet-paper">
-          <div className="pad-head"><h2 id="pad-h">{t('todayHisaab')}</h2><span className="mono">No. {pad}</span></div>
-          <div className="pad-hero">
-            <span className="lab">{t('sales')}<small className="num">{L({ hi: 'नकद', hinglish: 'Nakad', en: 'Cash', ta: 'பணம்' })} {inr(s.cash_sales)} · {L({ hi: 'उधार', hinglish: 'Udhaar', en: 'Credit', ta: 'கடன்' })} {inr(s.credit_sales)}</small></span>
-            <span className="big num">{inr(s.total_sales)}</span>
-          </div>
-          <Line label={t('cashIn')} note={L({ hi: 'नकद बिक्री + वसूली', hinglish: 'Nakad bikri + vasooli', en: 'Cash sales + collections', ta: 'பண விற்பனை + வசூல்' })} {...money(s.cash_in)} />
-          <Line label={t('collected')} {...money(s.collections)} />
-          <Line label={t('creditGiven')} {...money(s.credit_sales)} />
-          <Line label={t('spent')} {...money(s.expenses + s.stock_purchases)} />
-          <button className="pad-total" onClick={() => app.setTab('khata')}>
-            <span className="lab">{t('owed')}<small>{t('owedFrom', { n: owe.length })}</small></span>
-            <span className="v num hand">{inr(s.outstanding)}</span>
-            <Icon name="chev" size={20} />
-          </button>
-        </div>
+      <section className="kora-metrics" aria-label={t('todayHisaab')}>
+        <button className="kora-sand-card" onClick={() => app.setTab('hisaab')}>
+          <span className="k-lab">{t('cashIn')}</span>
+          <span className="k-val sage num">{inr(s.cash_in)}</span>
+          <span className="k-sub">{L({ hi: 'नकद + वसूली', hinglish: 'Nakad + vasooli', en: 'Cash + collections', ta: 'பணம் + வசூல்' })}</span>
+        </button>
+        <button className="kora-sand-card" onClick={() => app.setTab('khata')}>
+          <span className="k-lab">{t('owed')}</span>
+          <span className="k-val terra num">{inr(s.outstanding)}</span>
+          <span className="k-sub">{t('owedFrom', { n: owe.length })}</span>
+        </button>
       </section>
-      <p className="pad-note">{t('notProfit')}</p>
+
+      <section className="voice-card" aria-label="Munshi">
+        <div className="voice">
+          <button className="face" onClick={onMic} aria-label={t('tapToSpeak')}>
+            {live ? <Munshi expression={mood} size={52} title="" /> : <ExactLogo size={52} title="" />}
+          </button>
+          <p className="says" aria-live="polite">
+            {app.mic === 'listening' ? (<>{app.live ? `“${app.live}”` : t('listening')}<span className="hint">{t('stopHint')}</span></>)
+              : app.mic === 'processing' ? t('thinking') : mine.length ? t('greetDone', { n: mine.length }) : t('greet')}
+          </p>
+        </div>
+        {!typing ? (
+          <div className="kora-voice-footer">
+            <button className="linkbtn" onClick={() => setTyping(true)}><Icon name="keyboard" size={16} />{t('typeInstead')}</button>
+            <button className="linkbtn" onClick={() => app.setTab('hisaab')}>{t('navHisaab')}<Icon name="chev" size={16} /></button>
+          </div>
+        ) : (
+          <form className="compose" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { handleUtterance(text.trim(), 'typed'); setText(''); } }}>
+            <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('typeInstead')} aria-label={t('typeInstead')} autoFocus enterKeyHint="send" />
+            <button className="btn primary icon" type="submit" aria-label={t('send')}><Icon name="send" /></button>
+            <button className="btn icon" type="button" onClick={() => setTyping(false)} aria-label={t('close')}><Icon name="x" size={18} /></button>
+          </form>
+        )}
+        {!mine.length && (
+          <div className="try">
+            <span className="try-label">{t('trySaying')}{config?.allow_reset ? ` · ${t('demoLabel')}` : ''}</span>
+            {examples.map((q) => <button key={q} onClick={() => handleUtterance(q, 'demo')}>“{q}”</button>)}
+          </div>
+        )}
+      </section>
 
       <h2 className="h2">{t('quick')}</h2>
       <div className="quick">
-        {[['cash_sale', 'rupee', 'qSale'], ['credit_sale', 'book', 'qCredit'], ['collection', 'wallet', 'qPayment'], ['expense', 'receipt', 'qExpense']].map(([type, icon, k]) => (
-          <button key={type} onClick={() => app.openSheet('entry', { type })}><Icon name={icon} size={24} />{t(k)}</button>
+        {[['credit_sale', 'book', 'qCredit'], ['collection', 'wallet', 'qPayment'], ['cash_sale', 'rupee', 'qSale'], ['expense', 'receipt', 'qExpense']].map(([type, icon, k]) => (
+          <button key={type} onClick={() => app.openSheet('entry', { type })}><span className="q-ico"><Icon name={icon} size={20} /></span>{t(k)}</button>
         ))}
       </div>
 
@@ -116,8 +114,8 @@ export function Home({ app }) {
         <>
           <h2 className="h2">{t('attention')}</h2>
           <div className="ledger">
-            {top && <button className="lrow" onClick={() => app.openSheet('customer', top.id)}><span className="ico-wrap earth"><Icon name="book" size={20} /></span><span className="grow"><span className="t">{t('topOwes', { name: top.name, amt: inr(top.balance_paise) })}</span></span><Icon name="chev" /></button>}
-            {data.snapshot.low_stock.length > 0 && <button className="lrow" onClick={() => app.setTab('stock')}><span className="ico-wrap earth"><Icon name="alert" size={20} /></span><span className="grow"><span className="t">{t('lowStock', { n: data.snapshot.low_stock.length })}</span><span className="m">{data.snapshot.low_stock.slice(0, 3).map((p) => p.name.split(' (')[0]).join(', ')}</span></span><Icon name="chev" /></button>}
+            {top && <button className="lrow" onClick={() => app.openSheet('customer', top.id)}><span className="ico-wrap earth"><Icon name="book" size={18} /></span><span className="grow"><span className="t">{t('topOwes', { name: top.name, amt: inr(top.balance_paise) })}</span></span><Icon name="chev" /></button>}
+            {data.snapshot.low_stock.length > 0 && <button className="lrow" onClick={() => app.setTab('stock')}><span className="ico-wrap earth"><Icon name="alert" size={18} /></span><span className="grow"><span className="t">{t('lowStock', { n: data.snapshot.low_stock.length })}</span><span className="m">{data.snapshot.low_stock.slice(0, 3).map((p) => p.name.split(' (')[0]).join(', ')}</span></span><Icon name="chev" /></button>}
           </div>
         </>
       )}
@@ -141,8 +139,8 @@ export function Khata({ app }) {
   const list = data.customers.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()) || (c.aliases || []).some((a) => a.toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <h1 className="sr">{t('khataTitle')}</h1>
-      <p className="lede" style={{ marginTop: 16 }}>{t('owedFrom', { n: owe.length })} · <b className="num" style={{ color: 'var(--earth-ink)' }}>{inr(total)}</b></p>
+      <h1 className="page-h">{t('khataTitle')}</h1>
+      <p className="lede">{t('owedFrom', { n: owe.length })} · <b className="num" style={{ color: 'var(--earth-ink)' }}>{inr(total)}</b></p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={t('search')} />
         <button className="btn" onClick={() => app.openSheet('newCustomer')}><Icon name="plus" size={20} /><span className="sr">{t('addCustomer')}</span></button>
@@ -184,12 +182,12 @@ export function Hisaab({ app }) {
   );
   return (
     <>
-      <h1 className="sr">{t('hisaabTitle')}</h1>
-      <div className="seg" role="group" aria-label="Period" style={{ margin: '16px 0 24px' }}>
+      <h1 className="page-h">{t('hisaabTitle')}</h1>
+      <div className="seg" role="group" aria-label="Period" style={{ margin: '12px 0 20px' }}>
         {[['today', 'today'], ['yesterday', 'yesterday'], ['week', 'week']].map(([k, label]) => <button key={k} aria-pressed={per === k} onClick={() => setPer(k)}>{t(label)}</button>)}
       </div>
       <div className="ledger figs">
-        <div className="pad-hero" style={{ borderBottom: '1.5px dashed var(--ink)', paddingBottom: 16 }}><span className="lab">{L({ hi: 'कुल बिक्री', hinglish: 'Kul bikri', en: 'Total sales', ta: 'மொத்த விற்பனை' })}<small>{t('notProfit')}</small></span><span className="big num">{inr(s.total_sales)}</span></div>
+        <div className="pad-hero" style={{ borderBottom: '1px solid var(--kora-stone-line)', paddingBottom: 16 }}><span className="lab">{L({ hi: 'कुल बिक्री', hinglish: 'Kul bikri', en: 'Total sales', ta: 'மொத்த விற்பனை' })}<small>{t('notProfit')}</small></span><span className="big num">{inr(s.total_sales)}</span></div>
         {row(L({ hi: 'नकद बिक्री', hinglish: 'Nakad bikri', en: 'Cash sales', ta: 'பண விற்பனை' }), s.cash_sales, { sub: true })}
         {row(L({ hi: 'उधार बिक्री', hinglish: 'Udhaar bikri', en: 'Credit sales', ta: 'கடன் விற்பனை' }), s.credit_sales, { sub: true, tone: 'due' })}
         {row(t('collected'), s.collections, { note: L({ hi: 'पुराना उधार — बिक्री में नहीं जुड़ता', hinglish: 'Purana udhaar — bikri mein nahi judta', en: 'Old credit — not counted as sales', ta: 'பழைய கடன்' }) })}
@@ -210,14 +208,14 @@ export function Hisaab({ app }) {
             const isToday = d.d === today;
             return (
               <g key={d.d}>
-                <rect x={x + bw * 0.16} y={base - hs} width={bw * 0.32} height={Math.max(hs, 1)} rx="1" fill={isToday ? 'var(--carbon)' : 'var(--ink-2)'}><title>{`${d.d} · ${inr(d.sales)}`}</title></rect>
-                <rect x={x + bw * 0.52} y={base - he} width={bw * 0.32} height={Math.max(he, 1)} rx="1" fill="var(--copy)" stroke="var(--red)"><title>{`${d.d} · ${inr(d.spend)}`}</title></rect>
+                <rect x={x + bw * 0.16} y={base - hs} width={bw * 0.32} height={Math.max(hs, 1)} rx="4" fill={isToday ? 'var(--kora-indigo)' : '#A6ADBF'}><title>{`${d.d} · ${inr(d.sales)}`}</title></rect>
+                <rect x={x + bw * 0.52} y={base - he} width={bw * 0.32} height={Math.max(he, 1)} rx="4" fill="var(--kora-terracotta)"><title>{`${d.d} · ${inr(d.spend)}`}</title></rect>
                 <text x={x + bw / 2} y={H - 4} textAnchor="middle" fontSize="11" fill="var(--muted)" fontWeight={isToday ? 700 : 400}>{new Date(d.d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'narrow', timeZone: 'UTC' })}</text>
               </g>
             );
           })}
         </svg>
-        <div className="legend"><span><i style={{ background: 'var(--ink-2)' }} />{L({ hi: 'बिक्री', hinglish: 'Bikri', en: 'Sales', ta: 'விற்பனை' })}</span><span><i style={{ background: 'var(--carbon)' }} />{t('today')}</span><span><i style={{ background: 'var(--copy)', border: '1px solid var(--red)' }} />{t('spent')}</span></div>
+        <div className="legend"><span><i style={{ background: '#A6ADBF' }} />{L({ hi: 'बिक्री', hinglish: 'Bikri', en: 'Sales', ta: 'விற்பனை' })}</span><span><i style={{ background: 'var(--kora-indigo)' }} />{t('today')}</span><span><i style={{ background: 'var(--kora-terracotta)' }} />{t('spent')}</span></div>
       </div>
 
       <h2 className="h2">{L({ hi: 'पैसा कहाँ गया · 7 दिन', hinglish: 'Paisa kahan gaya · 7 din', en: 'Where money went · 7 days', ta: 'பணம் எங்கே சென்றது' })}</h2>
@@ -246,8 +244,8 @@ export function Stock({ app }) {
   ));
   return (
     <>
-      <h1 className="sr">{t('stockTitle')}</h1>
-      <p className="lede small" style={{ marginTop: 16 }}>{t('stockNote')}</p>
+      <h1 className="page-h">{t('stockTitle')}</h1>
+      <p className="lede small">{t('stockNote')}</p>
       {low.length > 0 && <><h2 className="h2" style={{ marginTop: 16 }}>{t('lowStock', { n: low.length })}</h2><div className="ledger" style={{ marginTop: 0 }}>{rows(low)}</div></>}
       <h2 className="h2">{app.L({ hi: 'सारा माल', hinglish: 'Saara maal', en: 'All items', ta: 'அனைத்தும்' })}</h2>
       <div className="ledger" style={{ marginTop: 0 }}>{rows(data.products.filter((p) => !p.is_low))}</div>
@@ -266,8 +264,8 @@ export function Entries({ app }) {
   const label = (d) => (d === today ? t('today') : d === addDays(today, -1) ? t('yesterday') : shortDate(d));
   return (
     <>
-      <h1 className="sr">{t('allEntries')}</h1>
-      <p className="lede small" style={{ marginTop: 16 }}>{L({ hi: 'हर एंट्री यहाँ रहती है। गलत एंट्री मिटती नहीं — उसकी वापसी एंट्री जुड़ती है।', hinglish: 'Har entry yahan rehti hai. Galat entry mitti nahi — uski wapasi entry judti hai.', en: 'Every entry stays here. Wrong entries are never deleted — a reversal is added.', ta: 'ஒவ்வொரு பதிவும் இங்கே இருக்கும்.' })}</p>
+      <h1 className="page-h">{t('allEntries')}</h1>
+      <p className="lede small">{L({ hi: 'हर एंट्री यहाँ रहती है। गलत एंट्री मिटती नहीं — उसकी वापसी एंट्री जुड़ती है।', hinglish: 'Har entry yahan rehti hai. Galat entry mitti nahi — uski wapasi entry judti hai.', en: 'Every entry stays here. Wrong entries are never deleted — a reversal is added.', ta: 'ஒவ்வொரு பதிவும் இங்கே இருக்கும்.' })}</p>
       {items === null ? <div className="empty"><span className="spinner" /></div> : [...groups].map(([d, rows]) => (
         <section key={d}><h2 className="date-h">{label(d)}</h2><div className="ledger" style={{ marginTop: 0 }}>{rows.map((x) => <EntryRow key={x.id} x={x} app={app} />)}</div></section>
       ))}

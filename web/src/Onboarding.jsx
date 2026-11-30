@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Munshi, Wordmark } from './Munshi.jsx';
+import { ExactLogo, Munshi, Wordmark } from './Munshi.jsx';
 import { Icon } from './icons.jsx';
 import { LANGS, tr } from './i18n.js';
 import { istToday } from './lib.js';
@@ -57,31 +57,25 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
 
   if (step === 0) {
     return (
-      <div className="onb">
-        <div className="onb-top"><span className="mono">No. 0001</span>
+      <div className="onb welcome">
+        <div className="onb-top" style={{ justifyContent: 'flex-end' }}>
           <div className="seg" style={{ width: 168 }}>
             {['hi', 'en'].map((id) => <button key={id} aria-pressed={lang === id} onClick={() => setLang(id)}>{id === 'hi' ? 'हिंदी' : 'English'}</button>)}
           </div>
         </div>
-        <div className="onb-body">
-          <div className="onb-hero">
-            <span className="frame"><Munshi expression="happy" size={112} framed title="Munshi" /></span>
-            <Wordmark size={56} />
-            <h1>{L(T.hello)}</h1>
-            <p className="lead">{L(T.lead)}</p>
-          </div>
-          <div className="pad" aria-hidden="true">
-            <div className="sheet-paper">
-              <div className="pad-head"><h2>{L({ hi: 'आज का हिसाब', hinglish: 'Aaj ka hisaab', en: "Today's account", ta: 'இன்றைய கணக்கு' })}</h2><span className="mono">No. 0042</span></div>
-              <div className="line"><span className="lab hand" style={{ color: 'var(--carbon)' }}>“Ramesh ne 500 udhaar liya”</span><span className="v num">₹500</span></div>
-              <div className="line"><span className="lab hand" style={{ color: 'var(--carbon)' }}>“Mohan ne 300 diye”</span><span className="v num">₹300</span></div>
-            </div>
+        <div className="welcome-stage">
+          <span className="welcome-badge">{L({ hi: 'आपका डिजिटल मुनीम', hinglish: 'Aapka Digital Munim', en: 'Your Digital Munim', ta: 'உங்கள் டிஜிட்டல் கணக்காளர்' })}</span>
+          <Wordmark size={56} />
+          <h1>{L(T.hello)}</h1>
+          <p className="lead">{L(T.lead)}</p>
+          <div className="welcome-actions">
+            <button className="btn primary block" onClick={() => setStep(1)}>{L(T.start)}<Icon name="chev" size={20} /></button>
+            <button className="btn block" onClick={onDone}>{L(T.skipAll)}</button>
+            <p className="small muted" style={{ margin: '2px 0 0', textAlign: 'center' }}>{L(T.noData)}</p>
           </div>
         </div>
-        <div className="onb-foot">
-          <button className="btn primary block" onClick={() => setStep(1)}>{L(T.start)}<Icon name="chev" size={20} /></button>
-          <button className="btn block" onClick={onDone}>{L(T.skipAll)}</button>
-          <p className="small muted" style={{ margin: '4px 0 0', textAlign: 'center' }}>{L(T.noData)}</p>
+        <div className="welcome-bottom-logo">
+          <ExactLogo size={240} title="Munshi" />
         </div>
       </div>
     );
@@ -115,8 +109,8 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
             <h1>{L(T.shopQ)}</h1>
             <p className="lead" style={{ margin: '8px 0 24px' }}>{L(T.shopNote)}</p>
             <input className="hand" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={L(T.shopPh)} aria-label={L(T.shopQ)} autoFocus enterKeyHint="next" onKeyDown={(e) => e.key === 'Enter' && next()} maxLength={40} />
-            <div className="top" style={{ position: 'static', marginTop: 24, border: 'var(--frame)', borderBottom: '3px double var(--ink)', background: 'var(--sheet)' }} aria-hidden="true">
-              <Munshi framed size={40} title="" />
+            <div className="top" style={{ position: 'static', marginTop: 24, border: '1px solid var(--kora-stone-line)', borderRadius: 'var(--r)', background: 'var(--kora-surface)' }} aria-hidden="true">
+              <ExactLogo size={38} title="" />
               <div className="title"><b>{name.trim() || L(T.shopPh).replace(/^[^:]*:\s*|^e\.g\.\s*/, '')}</b><span className="date">{istToday().split('-').reverse().join('·')}</span></div>
             </div>
           </>
@@ -140,11 +134,11 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
         )}
 
         {step === 4 && (
-          <>
-            <span className="frame" style={{ marginBottom: 24 }}><Munshi expression={mic === 'ok' ? 'happy' : mic === 'denied' ? 'concerned' : 'listening'} size={96} framed title="" /></span>
+          <div style={{ display: 'grid', justifyItems: 'center', textAlign: 'center' }}>
+            <span style={{ marginBottom: 20, display: 'inline-block' }}><Munshi expression={mic === 'ok' ? 'happy' : mic === 'denied' ? 'concerned' : 'listening'} size={138} title="" /></span>
             <h1>{L(T.micQ)}</h1>
             <p className="lead" style={{ marginTop: 8 }}>{mic === 'ok' ? L(T.micOk) : mic === 'denied' ? L(T.micNo) : L(T.micLead)}</p>
-          </>
+          </div>
         )}
       </div>
 

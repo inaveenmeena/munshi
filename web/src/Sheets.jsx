@@ -125,8 +125,8 @@ function Slip({ c, app }) {
         <span className="slip-no">{L({ hi: 'पर्ची', hinglish: 'Parchi', en: 'Slip', ta: 'சீட்டு' })} {c.saved?.id ? billNo(c.saved.id) : '····'}</span>
         {open && <span className="small muted">{p.business_date && p.business_date !== istToday() ? shortDate(p.business_date) : t('today')}</span>}
       </div>
-      {isStock ? <div className="slip-amt num">{p.quantity ?? '?'} <span className="small muted">{p.unit || p.product?.unit}</span></div>
-        : a ? <div className="slip-amt num">{inrR(p.amount)}</div>
+      {isStock ? <div className="slip-amt indigo num">{p.quantity ?? '?'} <span className="small muted">{p.unit || p.product?.unit}</span></div>
+        : a ? <div className={`slip-amt num ${tone || 'indigo'}`}>{inrR(p.amount)}</div>
           : p.type !== 'reverse' ? <div className="slip-amt ask">{L({ hi: 'कितने रुपये?', hinglish: 'Kitne rupaye?', en: 'How much?', ta: 'எவ்வளவு?' })}</div>
             : <div className="slip-amt num">{inr(p.target.amount_paise)}</div>}
       <dl>
@@ -267,8 +267,8 @@ function CustomerSheet({ app, payload: id, close }) {
   if (c === false) return <Sheet title="—" onClose={close}><p>{t('failed')}</p></Sheet>;
   return (
     <Sheet title={c.name} onClose={close}>
-      <div className="today-figure"><span className="label">{c.balance_paise >= 0 ? t('owes') : t('advance')}</span>{c.note && <span className="small muted">{c.note}</span>}</div>
-      <div className="big num" style={{ color: c.balance_paise > 0 ? 'var(--earth-ink)' : undefined }}>{inr(Math.abs(c.balance_paise))}</div>
+      <div className="cust-bal-head"><span className="small muted">{c.balance_paise >= 0 ? t('owes') : t('advance')}</span>{c.note && <span className="small muted">{c.note}</span>}</div>
+      <div className="big num" style={{ color: c.balance_paise > 0 ? 'var(--kora-terracotta-ink)' : 'var(--kora-sage-ink)' }}>{inr(Math.abs(c.balance_paise))}</div>
       <div className="grid2" style={{ marginTop: 16 }}>
         <button className="btn" onClick={() => app.openSheet('entry', { type: 'credit_sale', customerId: c.id })}><Icon name="book" />{t('qCredit')}</button>
         <button className="btn leaf" onClick={() => app.openSheet('entry', { type: 'collection', customerId: c.id })}><Icon name="wallet" />{t('qPayment')}</button>

@@ -3,10 +3,10 @@
 // /api/transactions (idempotent request_id; queued on this phone when offline).
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Munshi } from './Munshi.jsx';
+import { ExactLogo, Munshi, Wordmark } from './Munshi.jsx';
 import { Icon } from './icons.jsx';
 import { STR, TYPE, LANGS, tr } from './i18n.js';
-import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store } from './lib.js';
+import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, shortDate, store } from './lib.js';
 import { pickEngine, listen, say, stopSpeaking } from './voice.js';
 import { Home, Khata, Hisaab, Stock, Entries } from './Screens.jsx';
 import { TalkSheet, Sheets } from './Sheets.jsx';
@@ -34,7 +34,7 @@ export function App() {
   const [muted, setMuted] = useState(() => store.get('muted', false));
   const [shop, setShopState] = useState(() => store.get('shop', ''));
   const [tab, setTab] = useState('home');
-  const [onboarded, setOnboarded] = useState(() => store.get('onboarded', false));
+  const [onboarded, setOnboarded] = useState(() => !new URLSearchParams(location.search).has('welcome') && store.get('onboarded', false));
   const [config, setConfig] = useState(null);
   const [engine, setEngine] = useState('none');
   const [data, setData] = useState({ snapshot: null, customers: [], products: [], todayTx: [] });
@@ -379,11 +379,11 @@ export function App() {
     <div className="shell">
       <header className="top">
         <a className="logo" href="/" onClick={(e) => { e.preventDefault(); setTab('home'); }} aria-label="Munshi — home">
-          <Munshi framed size={40} title="" />
+          <ExactLogo size={36} title="" />
         </a>
         <div className="title">
           <b lang="hi">{tab === 'home' ? (shop || t('myShop')) : t({ khata: 'navKhata', hisaab: 'navHisaab', stock: 'navStock', entries: 'allEntries' }[tab] || 'navToday')}</b>
-          <span className="date">{istToday().split('-').reverse().join('·')}</span>
+          <span className="date">{shortDate(istToday())}</span>
         </div>
         {!online ? (
           <span className="chip off"><Icon name="offline" size={16} />{t('offline')}</span>
@@ -397,8 +397,8 @@ export function App() {
 
       <main id="main">{data.snapshot ? <Screen app={app} /> : <div className="empty" style={{ marginTop: 24 }}><Munshi expression="thinking" size={56} />{t('thinking')}</div>}</main>
 
-      <nav className={`nav ${tab === 'home' ? 'four' : ''}`} aria-label="Sections">
-        {tabs.filter((x) => x || tab !== 'home').map((x, i) => x ? (
+      <nav className="nav" aria-label="Sections">
+        {tabs.map((x) => x ? (
           <button key={x[0]} className="tab" aria-current={tab === x[0] ? 'page' : undefined} onClick={() => setTab(x[0])}>
             <Icon name={x[1]} /><span>{t(x[2])}</span>
           </button>

@@ -112,6 +112,11 @@ export function Munshi({ expression = 'default', size = 64, framed = false, titl
   );
 }
 
+/** Exact Munshi logo image (borderless, unframed). */
+export function ExactLogo({ size = 40, title = 'Munshi', className = '' }) {
+  return <img className={`logo-img ${className}`} src="/logo.png" alt={title} width={size} height={size} />;
+}
+
 /** Hindi wordmark. */
 export function Wordmark({ size = 28 }) {
   return <span className="wordmark" style={{ fontSize: size }} lang="hi">मुंशी</span>;
@@ -121,7 +126,7 @@ export function Wordmark({ size = 28 }) {
 export function Logo({ size = 36 }) {
   return (
     <span className="logo">
-      <Munshi expression="default" size={size} framed title="" />
+      <ExactLogo size={size} title="" />
       <Wordmark size={size * 0.74} />
     </span>
   );
