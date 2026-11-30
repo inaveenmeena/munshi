@@ -1,0 +1,26 @@
+# Render Blueprint: deploys the same Dockerfile the judges run with docker compose.
+# One click: https://render.com/deploy?repo=https://github.com/inaveenmeena/munshi
+# API keys are entered in Render's dashboard (sync: false), never committed here.
+services:
+  - type: web
+    name: munshi
+    runtime: docker
+    plan: free
+    region: singapore          # closest Render region to India
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: SARVAM_API_KEY
+        sync: false            # paste in Render when asked; leave empty for the no-key mode
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MUNSHI_SEED_SAMPLE
+        value: "true"
+      # Public link: nobody can wipe the demo data, and paid routes are capped per visitor.
+      - key: MUNSHI_ALLOW_RESET
+        value: "false"
+      - key: MUNSHI_RATE_LIMIT_PER_MIN
+        value: "30"
