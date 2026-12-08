@@ -1,14 +1,14 @@
 {
-  "name": "मुंशी · Munshi",
-  "short_name": "मुंशी",
-  "description": "Voice-first digital munim for shopkeepers",
-  "lang": "hi",
+  "name": "Munshi",
+  "short_name": "Munshi",
+  "description": "Say the sale. Munshi keeps the books.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAF9F6",
-  "theme_color": "#FAF9F6",
+  "background_color": "#F3F4F0",
+  "theme_color": "#0F3B2B",
   "icons": [
     {
       "src": "/icon-192.png",

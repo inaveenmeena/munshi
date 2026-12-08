@@ -1,46 +1,11 @@
+// First run: the promise, language, shop name, how it works, and the mic.
 import { useState } from 'react';
-import { ExactLogo, Munshi, Wordmark } from './Munshi.jsx';
-import { Icon } from './icons.jsx';
+import { ArrowRight, Microphone, Check, Handshake, Calculator, Package, CaretLeft } from '@phosphor-icons/react';
 import { LANGS, tr } from './i18n.js';
-import { istToday, shortDate } from './lib.js';
-
-// Welcome + four skippable steps: language → shop name → how a पर्ची works →
-// microphone (explained before the browser asks). Every step has Back and Skip.
-const S = (hi, hinglish, en, ta) => ({ hi, hinglish, en, ta: ta || en });
-const T = {
-  hello: S('नमस्ते, मैं मुंशी हूँ।', 'Namaste, main Munshi hoon.', "Namaste, I'm Munshi.", 'வணக்கம், நான் முன்ஷி.'),
-  lead: S('आप बोलिए, मैं आपकी बही लिखूँगा — उधार, वसूली, बिक्री, खर्चा और माल।', 'Aap boliye, main aapki bahi likhunga — udhaar, vasooli, bikri, kharcha aur maal.', 'You speak, I write your shop book — credit, collections, sales, expenses and stock.', 'நீங்கள் பேசுங்கள், நான் உங்கள் கணக்கை எழுதுகிறேன்.'),
-  start: S('शुरू करें', 'Shuru karein', 'Get started', 'தொடங்கு'),
-  skipAll: S('सीधे दुकान खोलें', 'Seedhe dukaan kholein', 'Skip to the shop', 'நேராக கடைக்கு'),
-  noData: S('कोई खाता नहीं, कोई पासवर्ड नहीं। सब इसी फ़ोन पर।', 'Koi account nahi, koi password nahi. Sab isi phone par.', 'No account, no password. Everything stays on this phone.', 'கணக்கு இல்லை, கடவுச்சொல் இல்லை.'),
-  step: S('चरण', 'Step', 'Step', 'படி'),
-  of: S('में से', 'of', 'of', '/'),
-  back: S('पीछे', 'Peeche', 'Back', 'பின்'),
-  skip: S('छोड़ें', 'Chhodein', 'Skip', 'தவிர்'),
-  next: S('आगे', 'Aage', 'Next', 'அடுத்து'),
-  langQ: S('किस भाषा में बात करें?', 'Kis bhasha mein baat karein?', 'Which language should we speak?', 'எந்த மொழியில் பேசலாம்?'),
-  langNote: S('बाद में सेटिंग में बदल सकते हैं।', 'Baad mein settings mein badal sakte hain.', 'You can change this later in settings.', 'பின்னர் மாற்றலாம்.'),
-  shopQ: S('आपकी दुकान का नाम?', 'Aapki dukaan ka naam?', "What's your shop called?", 'உங்கள் கடையின் பெயர்?'),
-  shopNote: S('बही के ऊपर यही छपेगा।', 'Bahi ke upar yahi chhapega.', 'It goes at the top of your book.', 'கணக்கின் மேல் அச்சிடப்படும்.'),
-  shopPh: S('जैसे: शर्मा किराना स्टोर', 'Jaise: Sharma Kirana Store', 'e.g. Sharma Kirana Store', 'எ.கா. சர்மா கிரானா'),
-  howQ: S('हर बात एक पर्ची बनती है', 'Har baat ek parchi banti hai', 'Everything you say becomes a slip', 'நீங்கள் சொல்வது ஒரு சீட்டாகும்'),
-  h1: S('बोलिए', 'Boliye', 'Speak', 'பேசுங்கள்'),
-  h1s: S('जैसे ग्राहक से बात करते हैं, वैसे ही।', 'Jaise grahak se baat karte hain, waise hi.', 'The way you talk to a customer.', 'வாடிக்கையாளரிடம் பேசுவது போல.'),
-  h2: S('पर्ची देखिए', 'Parchi dekhiye', 'Check the slip', 'சீட்டைப் பாருங்கள்'),
-  h2s: S('मुंशी नाम, रकम और किस्म लिखकर दिखाता है। शक हो तो पूछता है।', 'Munshi naam, rakam aur kism likh kar dikhata hai. Shak ho to poochhta hai.', 'Munshi writes the name, amount and kind. When unsure, he asks.', 'பெயர், தொகை எழுதிக் காட்டும்.'),
-  h3: S('दर्ज कीजिए', 'Darj kijiye', 'Confirm it', 'பதிவு செய்யுங்கள்'),
-  h3s: S('आपके हाँ कहने पर ही बही में जाती है। गलती? वापस ले लीजिए — कुछ मिटता नहीं।', 'Aapke haan kehne par hi bahi mein jaati hai. Galti? Wapas le lijiye — kuch mitta nahi.', 'Nothing is saved until you say yes. Mistake? Reverse it — nothing is erased.', 'நீங்கள் சரி சொன்னால் மட்டுமே பதிவு.'),
-  micQ: S('माइक की इजाज़त', 'Mic ki ijaazat', 'Microphone access', 'மைக் அனுமதி'),
-  micLead: S('मुंशी तभी सुनता है जब आप बटन दबाते हैं। अगले कदम पर ब्राउज़र पूछेगा — “Allow” दबाइए।', 'Munshi tabhi sunta hai jab aap button dabate hain. Agle kadam par browser poochhega — “Allow” dabaiye.', 'Munshi only listens while you hold the button. Your browser will ask next — tap “Allow”.', 'பொத்தானை அழுத்தும்போது மட்டுமே கேட்கும்.'),
-  micBtn: S('माइक चालू करें', 'Mic chalu karein', 'Turn on the mic', 'மைக்கை இயக்கு'),
-  micLater: S('अभी नहीं, लिखकर चलाऊँगा', 'Abhi nahi, likh kar chalaunga', "Not now, I'll type", 'இப்போது வேண்டாம்'),
-  micOk: S('माइक तैयार है।', 'Mic taiyaar hai.', 'Mic is ready.', 'மைக் தயார்.'),
-  micNo: S('इजाज़त नहीं मिली। आप लिखकर भी चला सकते हैं।', 'Ijaazat nahi mili. Aap likh kar bhi chala sakte hain.', 'No permission. You can type instead.', 'அனுமதி இல்லை. தட்டச்சு செய்யலாம்.'),
-  open: S('बही खोलें', 'Bahi kholein', 'Open my book', 'கணக்கைத் திற'),
-};
+import { Logo, Orb, Bars, PrimaryButton, cx } from './ui.jsx';
 
 export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
-  const [step, setStep] = useState(0); // 0 = welcome, 1..4 = steps
+  const [step, setStep] = useState(0); // 0 welcome, 1 language, 2 shop, 3 how, 4 mic
   const [name, setName] = useState(shop || '');
   const [mic, setMic] = useState('ask'); // ask | ok | denied
   const L = (o) => tr(o, lang);
@@ -57,104 +22,88 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
 
   if (step === 0) {
     return (
-      <div className="onb welcome">
-        <div className="onb-top" style={{ justifyContent: 'flex-end' }}>
-          <div className="seg" style={{ width: 168 }}>
-            {['hi', 'en'].map((id) => <button key={id} aria-pressed={lang === id} onClick={() => setLang(id)}>{id === 'hi' ? 'हिंदी' : 'English'}</button>)}
-          </div>
+      <div className="night mx-auto flex min-h-dvh max-w-[480px] flex-col px-6 pt-[max(24px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
+        <Logo white className="h-6 self-start animate-in" alt="Munshi" />
+        <div className="flex flex-1 flex-col items-center justify-center gap-8 py-8">
+          <Orb on><Bars live color="var(--color-lime)" /></Orb>
+          <h1 className="m-0 animate-in text-center text-[40px] leading-[1.04] font-extrabold tracking-[-.035em] text-balance [animation-delay:.15s]">
+            {L({ en: 'Say the sale.', hi: 'बिक्री बोलिए।', hinglish: 'Sale boliye.' })}<br /><span className="text-lime">{L({ en: 'Munshi keeps the books.', hi: 'हिसाब मुंशी रखेगा।', hinglish: 'Hisaab Munshi rakhega.' })}</span>
+          </h1>
+          <p className="m-0 max-w-[320px] animate-in text-center text-[17px] leading-normal text-white/75 [animation-delay:.25s]">{L({ en: 'Cash, UPI and udhaar written down as you speak. Count the drawer at night. Know what to order.', hi: 'नकद, UPI और उधार, बोलते ही लिखा जाए। रात को गल्ला मिलाइए। पता रहे क्या मँगाना है।', hinglish: 'Cash, UPI aur udhaar, bolte hi likha jaaye. Raat ko galla milaiye. Pata rahe kya mangana hai.' })}</p>
         </div>
-        <div className="welcome-hero" aria-hidden="true">
-          <ExactLogo size={320} title="" />
-        </div>
-        <div className="welcome-stage">
-          <span className="welcome-badge">{L({ hi: 'आपका डिजिटल मुनीम', hinglish: 'Aapka Digital Munim', en: 'Your Digital Munim', ta: 'உங்கள் டிஜிட்டல் கணக்காளர்' })}</span>
-          <Wordmark size={52} />
-          <h1>{L(T.hello)}</h1>
-          <p className="lead">{L(T.lead)}</p>
-        </div>
-        <div className="welcome-actions">
-          <button className="btn primary block" onClick={() => setStep(1)}>{L(T.start)}<Icon name="chev" size={20} /></button>
-          <button className="btn block" onClick={onDone}>{L(T.skipAll)}</button>
-          <p className="welcome-note">{L(T.noData)}</p>
-        </div>
+        <PrimaryButton tone="lime" className="h-[60px] w-full" onClick={next}>{L({ en: 'Get started', hi: 'शुरू करें', hinglish: 'Shuru karein' })}<ArrowRight weight="bold" /></PrimaryButton>
       </div>
     );
   }
 
+  const steps = {
+    1: {
+      title: L({ en: 'Which language?', hi: 'कौन सी भाषा?', hinglish: 'Kaun si bhasha?' }),
+      sub: L({ en: 'You can speak in any of them. Change it any time in Settings.', hi: 'किसी में भी बोलिए। सेटिंग में कभी भी बदलिए।', hinglish: 'Kisi mein bhi boliye. Settings mein kabhi bhi badaliye.' }),
+      body: (
+        <div role="radiogroup" aria-label="Language" className="flex flex-col gap-2.5">
+          {LANGS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} onClick={() => setLang(l.id)}
+              className={cx('flex h-16 items-center justify-between rounded-[22px] border-0 px-5 text-[19px] font-bold', lang === l.id ? 'bg-forest text-lime' : 'bg-white text-ink shadow-card')}>
+              {l.label}{lang === l.id && <Check weight="bold" />}
+            </button>
+          ))}
+        </div>
+      ),
+    },
+    2: {
+      title: L({ en: 'What is your shop called?', hi: 'दुकान का नाम क्या है?', hinglish: 'Dukaan ka naam kya hai?' }),
+      sub: L({ en: 'It goes on bills and WhatsApp reminders.', hi: 'यह बिल और WhatsApp याद-दिहानी पर जाता है।', hinglish: 'Yeh bill aur WhatsApp reminder par jaata hai.' }),
+      body: (
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && next()} aria-label={L({ en: 'Shop name', hi: 'दुकान का नाम', hinglish: 'Dukaan ka naam' })} placeholder="Ramesh Kirana Store"
+          className="h-16 w-full rounded-[22px] border-0 bg-white px-5 text-[20px] font-bold shadow-card outline-none focus-visible:outline-3 focus-visible:outline-cash" />
+      ),
+    },
+    3: {
+      title: L({ en: 'How Munshi works', hi: 'मुंशी कैसे काम करता है', hinglish: 'Munshi kaise kaam karta hai' }),
+      sub: L({ en: 'Saved at once. Undo is one tap. Munshi asks only when unsure.', hi: 'तुरंत लिखा जाता है। Undo एक टैप। शक हो तभी पूछता है।', hinglish: 'Turant likha jaata hai. Undo ek tap. Shak ho tabhi poochta hai.' }),
+      body: (
+        <div className="flex flex-col gap-2.5">
+          {[[Microphone, 'var(--color-lime-soft)', 'var(--color-forest)', L({ en: '“2 kilo cheeni, 1 Maggi, UPI”', hi: '“2 किलो चीनी, 1 मैगी, UPI”', hinglish: '“2 kilo cheeni, 1 Maggi, UPI”' }), L({ en: 'Say the sale. Prices come from your list.', hi: 'बिक्री बोलिए। दाम आपकी सूची से।', hinglish: 'Sale boliye. Daam aapki list se.' })],
+            [Handshake, 'var(--color-udh-tint)', 'var(--color-udh-ink)', L({ en: 'Udhaar on the khata', hi: 'उधार खाते में', hinglish: 'Udhaar khate mein' }), L({ en: 'Who owes what, and a WhatsApp reminder.', hi: 'किसका कितना बाकी, और WhatsApp याद-दिहानी।', hinglish: 'Kiska kitna baaki, aur WhatsApp reminder.' })],
+            [Calculator, 'var(--color-cash-tint)', 'var(--color-cash-ink)', L({ en: 'Close the day', hi: 'दिन बंद करें', hinglish: 'Din band karein' }), L({ en: 'Count the drawer, Munshi finds the gap.', hi: 'गल्ला गिनिए, अंतर मुंशी ढूँढेगा।', hinglish: 'Galla giniye, antar Munshi dhoondhega.' })],
+            [Package, 'var(--color-paper)', 'var(--color-ink)', L({ en: 'Stock and order list', hi: 'माल और ऑर्डर सूची', hinglish: 'Stock aur order list' }), L({ en: 'What runs out soon, and what to buy.', hi: 'क्या ख़त्म होगा, क्या मँगाना है।', hinglish: 'Kya khatam hoga, kya mangana hai.' })]].map(([I, bg, fg, a, b]) => (
+            <div key={a} className="flex items-center gap-3.5 rounded-[22px] bg-white p-4 shadow-card">
+              <span className="grid size-11 shrink-0 place-items-center rounded-[15px] text-[20px]" style={{ background: bg, color: fg }}><I weight="duotone" /></span>
+              <span className="flex flex-col leading-tight"><span className="text-[16px] font-bold">{a}</span><span className="text-[14px] text-sub">{b}</span></span>
+            </div>
+          ))}
+        </div>
+      ),
+    },
+    4: {
+      title: L({ en: 'Let Munshi hear you', hi: 'मुंशी को सुनने दीजिए', hinglish: 'Munshi ko sunne dijiye' }),
+      sub: mic === 'denied' ? L({ en: 'The mic is blocked. You can still use Touch mode or type.', hi: 'माइक बंद है। टच या लिखकर भी चलेगा।', hinglish: 'Mic band hai. Touch ya likhkar bhi chalega.' }) : L({ en: 'Your phone will ask once. Munshi listens only when you tap the mic.', hi: 'फ़ोन एक बार पूछेगा। मुंशी तभी सुनता है जब आप माइक दबाएँ।', hinglish: 'Phone ek baar poochega. Munshi tabhi sunta hai jab aap mic dabayein.' }),
+      body: (
+        <div className="flex justify-center py-6">
+          <button type="button" onClick={askMic} aria-label={L({ en: 'Allow microphone', hi: 'माइक की अनुमति दें', hinglish: 'Mic ki permission dein' })} className="rounded-full border-0 bg-transparent p-0">
+            <span className="mic-ball grid size-[120px] place-items-center rounded-full text-[44px] text-forest">{mic === 'ok' ? <Check weight="bold" /> : <Microphone weight="fill" />}</span>
+          </button>
+        </div>
+      ),
+    },
+  }[step];
+
   return (
-    <div className="onb">
-      <div className="onb-top">
-        <button className="onb-nav" onClick={() => setStep(step - 1)}><Icon name="back" size={18} />{L(T.back)}</button>
-        <span className="onb-count">{L(T.step)} {step}/4</span>
-        {step < 4 ? <button className="onb-nav end" onClick={next}>{L(T.skip)}</button> : <span className="onb-nav" aria-hidden="true" />}
+    <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col bg-paper px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
+      <div className="flex items-center gap-3">
+        <button type="button" aria-label={L({ en: 'Back', hi: 'पीछे', hinglish: 'Peeche' })} onClick={() => setStep(step - 1)} className="grid size-11 place-items-center rounded-full border-0 bg-white text-[19px] shadow-card"><CaretLeft weight="bold" /></button>
+        <div className="flex flex-1 gap-1.5" aria-label={`${step} / 4`}>{[1, 2, 3, 4].map((i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full transition-colors', i <= step ? 'bg-forest' : 'bg-line-2')} />)}</div>
+        <button type="button" onClick={finish} className="h-11 rounded-full border-0 bg-transparent px-2 text-[15px] font-semibold text-sub">{L({ en: 'Skip', hi: 'छोड़ें', hinglish: 'Skip' })}</button>
       </div>
-
-      <div className="onb-body" style={{ justifyContent: 'flex-start' }}>
-        {step === 1 && (
-          <>
-            <span className="onb-guide"><Munshi expression="default" size={72} title="" /></span>
-            <h1>{L(T.langQ)}</h1>
-            <div className="lang-grid" role="group" aria-label={L(T.langQ)}>
-              {LANGS.map((x) => (
-                <button key={x.id} lang={x.id === 'hinglish' ? 'en' : x.id} aria-pressed={lang === x.id} onClick={() => setLang(x.id)}>
-                  {x.label}{lang === x.id && <Icon name="check" size={20} />}
-                </button>
-              ))}
-            </div>
-            <p className="small muted" style={{ marginTop: 16 }}>{L(T.langNote)}</p>
-          </>
-        )}
-
-        {step === 2 && (
-          <>
-            <span className="onb-guide"><Munshi expression="happy" size={72} title="" /></span>
-            <h1>{L(T.shopQ)}</h1>
-            <p className="lead" style={{ margin: '8px 0 24px' }}>{L(T.shopNote)}</p>
-            <input className="hand" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={L(T.shopPh)} aria-label={L(T.shopQ)} autoFocus enterKeyHint="next" onKeyDown={(e) => e.key === 'Enter' && next()} maxLength={40} />
-            <div className="top" style={{ position: 'static', marginTop: 24, border: '1px solid var(--kora-stone-line)', borderRadius: 'var(--r)', background: 'var(--kora-surface)' }} aria-hidden="true">
-              <ExactLogo head size={40} title="" />
-              <div className="title"><b>{name.trim() || L(T.shopPh).replace(/^[^:]*:\s*|^e\.g\.\s*/, '')}</b><span className="date">{shortDate(istToday(), 'long')}</span></div>
-            </div>
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <h1>{L(T.howQ)}</h1>
-            <div className="onb-steps">
-              <div className="onb-step"><span className="n">01</span><span><b>{L(T.h1)}</b>{L(T.h1s)}<span className="eg">“Ramesh ne 500 ka samaan udhaar liya”</span></span></div>
-              <div className="onb-step"><span className="n">02</span><span><b>{L(T.h2)}</b>{L(T.h2s)}</span></div>
-              <div className="onb-step"><span className="n">03</span><span><b>{L(T.h3)}</b>{L(T.h3s)}</span></div>
-            </div>
-            <div className="slip" style={{ marginTop: 24 }} aria-hidden="true">
-              <div className="stamp">{L({ hi: 'दर्ज', hinglish: 'Darj', en: 'Saved', ta: 'பதிவு' })}</div>
-              <div className="slip-kind"><span className="tag earth">{L({ hi: 'उधार', hinglish: 'Udhaar', en: 'Credit', ta: 'கடன்' })}</span><span className="slip-meta"><span className="slip-no">{L({ hi: 'पर्ची', hinglish: 'Parchi', en: 'Slip', ta: 'சீட்டு' })} 0043</span></span></div>
-              <div className="slip-amt num">₹500</div>
-              <dl><dt>{L({ hi: 'ग्राहक', hinglish: 'Grahak', en: 'Customer', ta: 'வாடிக்கையாளர்' })}</dt><dd>Ramesh</dd></dl>
-            </div>
-          </>
-        )}
-
-        {step === 4 && (
-          <div style={{ display: 'grid', justifyItems: 'center', textAlign: 'center' }}>
-            <span className="onb-guide big"><Munshi expression={mic === 'ok' ? 'happy' : mic === 'denied' ? 'concerned' : 'listening'} size={150} title="" /></span>
-            <h1>{L(T.micQ)}</h1>
-            <p className="lead" style={{ marginTop: 8 }}>{mic === 'ok' ? L(T.micOk) : mic === 'denied' ? L(T.micNo) : L(T.micLead)}</p>
-          </div>
-        )}
+      <div key={step} className="flex flex-1 animate-in flex-col gap-2 pt-8">
+        <h1 className="m-0 text-[30px] leading-[1.08] font-extrabold tracking-[-.035em]">{steps.title}</h1>
+        <p className="m-0 pb-5 text-[16px] text-sub-2">{steps.sub}</p>
+        {steps.body}
       </div>
-
-      <div className="onb-foot">
-        <div className="dots" aria-hidden="true">{[1, 2, 3, 4].map((i) => <i key={i} className={i <= step ? 'on' : ''} />)}</div>
-        {step === 4 && mic === 'ask' && typeof navigator !== 'undefined' && navigator.mediaDevices ? (
-          <>
-            <button className="btn primary block" onClick={askMic}><Icon name="mic" size={22} />{L(T.micBtn)}</button>
-            <button className="btn block" onClick={finish}>{L(T.micLater)}</button>
-          </>
-        ) : (
-          <button className="btn primary block" onClick={next}>{step === 4 ? L(T.open) : L(T.next)}<Icon name="chev" size={20} /></button>
-        )}
-      </div>
+      <PrimaryButton className="h-[60px] w-full" onClick={step === 4 && mic === 'ask' ? askMic : next}>
+        {step === 4 ? (mic === 'ask' ? <><Microphone weight="fill" />{L({ en: 'Allow the mic', hi: 'माइक चालू करें', hinglish: 'Mic chalu karein' })}</> : <>{L({ en: 'Open Munshi', hi: 'मुंशी खोलें', hinglish: 'Munshi kholein' })}<ArrowRight weight="bold" /></>) : <>{L({ en: 'Next', hi: 'आगे', hinglish: 'Aage' })}<ArrowRight weight="bold" /></>}
+      </PrimaryButton>
     </div>
   );
 }

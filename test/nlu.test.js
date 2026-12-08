@@ -276,3 +276,45 @@ test('no-key: counts are not money, "X mein se Y" picks Y, "paise agle hafte" is
   assert.equal(d.type, 'credit_sale');
   assert.equal(d.amount, 300);
 });
+
+test('bill: several items in one sentence become one entry with lines', () => {
+  const [p] = parse('Ramesh ne 2 kilo cheeni 90 ka aur 1 packet chai patti 60 ka liya, udhaar mein').proposals;
+  assert.equal(p.type, 'credit_sale');
+  assert.equal(p.customer.name, 'Ramesh');
+  assert.equal(p.amount, 150);
+  assert.deepEqual(p.items.map((i) => [i.product?.name, i.quantity, i.unit, i.rate, i.amount]),
+    [['Cheeni (Sugar)', 2, 'kg', 45, 90], ['Chai Patti (Tea)', 1, 'packet', 60, 60]]);
+  const [q] = parse('atta 4 kilo 180, 2 kilo besan 120 cash mein becha').proposals;
+  assert.equal(q.type, 'cash_sale');
+  assert.equal(q.amount, 300);
+  assert.equal(q.items[1].name, 'Besan', 'an item not in stock still gets a line');
+  assert.equal(q.items[1].product, null);
+});
+
+test('rate: worked out from amount and quantity, or amount from a spoken rate', () => {
+  const [a] = parse('2 kilo cheeni 90 ka bika').proposals;
+  assert.equal(a.rate, 45);
+  const [b] = parse('cheeni 45 rupaye kilo, 2 kilo becha').proposals;
+  assert.equal(b.amount, 90);
+  assert.equal(b.rate, 45);
+  assert.ok(b.issues.some((i) => i.code === 'rate_math' && !i.blocking));
+});
+
+test('pay-by date for udhaar: kal, N din mein, agle hafte, tarikh, weekday', () => {
+  const due = (s) => parse(s).proposals[0].due_date;
+  assert.equal(due('Ramesh ne 500 udhaar liya, kal dega'), '2026-12-01');
+  assert.equal(due('Mohan ne 500 udhaar liya, 10 din mein dega'), '2026-12-10');
+  assert.equal(due('Sunita 300 ka saman le gayi, paise agle hafte degi'), '2026-12-07');
+  assert.equal(due('Imran ne 200 udhaar liya, 15 tarikh ko dega'), '2026-12-15');
+  assert.equal(due('Gopal ne 450 udhaar liya, shukravar ko dega'), '2026-12-04');
+  assert.equal(due('Ramesh ne 500 udhaar liya'), undefined);
+  assert.equal(parse('Imran ne 200 udhaar liya, 15 tarikh ko dega').proposals[0].amount, 200, 'the date is not an amount');
+});
+
+test('supplier on purchases and expenses', () => {
+  const [a] = parse('Agarwal traders se 20 kilo cheeni 900 ki aayi').proposals;
+  assert.equal(a.type, 'stock_purchase');
+  assert.equal(a.supplier, 'Agarwal Traders');
+  assert.equal(a.rate, 45);
+  assert.equal(parse('doodh wale ko 1500 diye').proposals[0].supplier, 'Doodh wale');
+});

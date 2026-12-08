@@ -1,16 +1,18 @@
 // App shell + the voice loop.
-// speech/typed text -> /api/understand -> slips -> explicit confirm ->
-// /api/transactions (idempotent request_id; queued on this phone when offline).
+// speech/typed text -> /api/understand -> slips -> saved at once when nothing is unclear
+// (Undo and Edit stay one tap away); Munshi asks only when something is missing or ambiguous.
+// /api/transactions uses an idempotent request_id; entries queue on this phone when offline.
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { ExactLogo, Munshi, Wordmark } from './Munshi.jsx';
-import { Icon } from './icons.jsx';
+import { House, BookOpenText, Package, ChartBar, Plus, WifiSlash, ArrowsClockwise } from '@phosphor-icons/react';
 import { STR, TYPE, LANGS, tr } from './i18n.js';
-import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, shortDate, store } from './lib.js';
+import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store, buzz, deviceName, billNo } from './lib.js';
 import { pickEngine, listen, say, stopSpeaking } from './voice.js';
-import { Home, Khata, Hisaab, Stock, Entries } from './Screens.jsx';
-import { TalkSheet, Sheets } from './Sheets.jsx';
+import { Home, Khata, Customer, Stock, OrderList, Stats, Sales, CloseDay, DayClosed, Settings } from './Screens.jsx';
+import { Talk } from './Talk.jsx';
+import { Sheets } from './Sheets.jsx';
 import { Onboarding } from './Onboarding.jsx';
+import { useToast, Bars, cx, initials } from './ui.jsx';
 
 const MONEY = new Set(['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase']);
 
@@ -29,12 +31,26 @@ export function dropIssues(p, field) {
   p.issues = (p.issues || []).filter((i) => !(i.field === field && (i.blocking || i.code === 'customer_fuzzy' || i.code === 'collection_exceeds')));
 }
 
+// Screens reachable from the bottom bar, and the parent tab of each pushed screen.
+const TABS = ['home', 'khata', 'stock', 'stats'];
+const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home' };
+
 export function App() {
-  const [lang, setLangState] = useState(() => store.get('lang', 'hi'));
+  const [lang, setLangState] = useState(() => store.get('lang', 'en'));
   const [muted, setMuted] = useState(() => store.get('muted', false));
+  const [bigText, setBigText] = useState(() => store.get('bigText', false));
+  // Larger text for older eyes: everything is sized in rem, so the root size scales the whole UI.
+  useEffect(() => { document.documentElement.style.fontSize = bigText ? '112.5%' : ''; }, [bigText]);
   const [shop, setShopState] = useState(() => store.get('shop', ''));
-  const [tab, setTab] = useState('home');
-  useEffect(() => { window.scrollTo(0, 0); }, [tab]); // a new tab opens at its top
+  // Where the shopkeeper is: a bottom-bar tab, or a screen pushed on top of one.
+  const [screen, setRoute] = useState({ name: 'home' });
+  const go = (name, params = {}) => setRoute({ name: name === 'entries' ? 'sales' : name === 'hisaab' ? 'stats' : name, ...params });
+  const setTab = (name) => go(name);
+  const tab = TABS.includes(screen.name) ? screen.name : PARENT[screen.name];
+  // Voice or Touch: how the shopkeeper adds entries. Touch is for a loud or busy shop.
+  const [mode, setModeState] = useState(() => store.get('mode', 'voice'));
+  const setMode = (m) => { setModeState(m); store.set('mode', m); };
+  useEffect(() => { window.scrollTo(0, 0); }, [screen.name, screen.id]); // a new screen opens at its top
   const [onboarded, setOnboarded] = useState(() => !new URLSearchParams(location.search).has('welcome') && store.get('onboarded', false));
   const [config, setConfig] = useState(null);
   const [engine, setEngine] = useState('none');
@@ -44,7 +60,6 @@ export function App() {
   const [mic, setMic] = useState('idle');
   const [live, setLive] = useState('');
   const [sheet, setSheet] = useState(null);
-  const [toast, setToast] = useState(null);
   const [, bump] = useReducer((x) => x + 1, 0);
 
   // conversation lives in refs: async handlers always see the latest version
@@ -58,7 +73,11 @@ export function App() {
   const setLang = (l) => { setLangState(l); store.set('lang', l); };
   const speechLang = LANGS.find((x) => x.id === lang)?.speech || 'hi-IN';
 
-  const showToast = (msg) => { setToast(msg); clearTimeout(showToast.t); showToast.t = setTimeout(() => setToast(null), 2800); };
+  const toast = useToast();
+  const showToast = (msg, error = false) => toast({ text: msg, error });
+  /** Saved-entry toast: what happened, its bill number, and Undo / Edit one tap away. */
+  const toastAdd = ({ title, description, timeout, onUndo, onEdit }) => toast({ text: title, sub: description, timeout, undo: onUndo, edit: onEdit });
+  const showToastUndo = (msg, onUndo) => toastAdd({ title: msg, onUndo });
 
   async function refresh() {
     try {
@@ -106,10 +125,10 @@ export function App() {
   useEffect(() => { document.documentElement.lang = lang === 'ta' ? 'ta' : lang === 'en' ? 'en' : 'hi'; }, [lang]);
 
   // ---------------------------------------------------------------- speaking
-  function speak(textObj) {
+  function speak(textObj, { force = false } = {}) {
     talk.current.line = textObj;
     bump();
-    if (muted) return;
+    if (muted && !force) return; // a tap on "Hear it" is an explicit ask, so it speaks even when replies are muted
     const text = typeof textObj === 'string' ? textObj : (lang === 'en' || lang === 'ta' ? textObj.en : textObj.hi || textObj.hinglish);
     if (text) say(text, { lang: lang === 'en' || lang === 'ta' ? 'en-IN' : 'hi-IN', useSarvam: !!config?.speech?.sarvam });
   }
@@ -134,11 +153,6 @@ export function App() {
     talk.current = { open: false, feed: [], line: null };
     bump();
     if (p.length) showToast(t('cancelled'));
-  }
-  function maybeAutoClose() {
-    clearTimeout(closeTimer.current);
-    const hasTalk = feed().some((f) => f.kind === 'answer' || f.kind === 'bot');
-    if (!unresolved().length && !hasTalk) closeTimer.current = setTimeout(() => { talk.current = { open: false, feed: [], line: null }; bump(); }, 3200);
   }
   function remember(textObj) {
     const s = typeof textObj === 'string' ? textObj : textObj?.hinglish || textObj?.en;
@@ -196,32 +210,26 @@ export function App() {
         return c;
       });
       remember(r.proposals.map((p) => `proposed ${p.type || '?'} ₹${p.amount ?? '?'} ${p.customer?.name || ''}`).join('; '));
-      readBack(added.map((c) => c.p));
+      // Clear entries are written at once (no confirm step); unclear ones get one question.
+      const unclear = added.filter((c) => blockers(c.p).length);
+      added.filter((c) => !blockers(c.p).length).forEach((c) => save(c.id));
+      if (unclear.length) askFor(unclear[0].p);
       return;
     }
     addBot(STR.notUnderstood, { error: true });
     speak(STR.notUnderstood);
   }
 
-  function readBack(props) {
-    const first = props[0];
-    const blk = blockers(first);
-    if (blk.length) {
-      const iss = (first.issues || []).find((i) => i.blocking && blk.includes(i.field));
-      speak(iss ? iss.message : { hi: 'कुछ जानकारी बाकी है।', hinglish: 'Kuch jaankari baaki hai.', en: 'Some details are missing.' });
-      return;
-    }
-    const one = (p) => {
-      if (p.type === 'stock_set' || p.type === 'stock_add') {
-        const nm = p.product?.name.split(' (')[0];
-        return { hi: `${nm}, ${p.quantity} ${p.unit || ''}, ${TYPE[p.type].hi}`, en: `${nm}, ${p.quantity} ${p.unit || ''}, ${TYPE[p.type].en}` };
-      }
-      const who = p.customer?.name ? `${p.customer.name}, ` : '';
-      const amt = p.amount > 0 ? inrR(p.amount) : '';
-      return { hi: `${who}${amt}, ${TYPE[p.type]?.hi || ''}`, en: `${who}${amt}, ${TYPE[p.type]?.en || ''}` };
-    };
-    const parts = props.map(one);
-    speak({ hi: parts.map((x) => x.hi).join('। ') + '। सही है?', hinglish: parts.map((x) => x.hi).join('. ') + '. Sahi hai?', en: parts.map((x) => x.en).join('. ') + '. Is that right?' });
+  /** Munshi asks only when unsure: speak the one missing or ambiguous detail. */
+  function askFor(p) {
+    const blk = blockers(p);
+    const iss = (p.issues || []).find((i) => i.blocking && blk.includes(i.field));
+    speak(iss ? iss.message : { hi: 'कुछ जानकारी बाकी है।', hinglish: 'Kuch jaankari baaki hai.', en: 'Some details are missing.' });
+  }
+  /** Called after the shopkeeper answers Munshi's question on a slip: save as soon as nothing is missing. */
+  function resolved(card) {
+    if (card.state === 'pending' && !blockers(card.p).length) save(card.id);
+    else if (card.state === 'pending') askFor(card.p);
   }
 
   function command(cmd) {
@@ -248,8 +256,9 @@ export function App() {
 
   function queueReverse(target) {
     beginTurn();
-    feed().push({ kind: 'card', id: rid(), p: { type: 'reverse', target, amount: target.amount, issues: [] }, state: 'pending', request_id: rid(), source: 'manual' });
-    speak({ hi: 'यह एंट्री वापस लेनी है? पुष्टि कीजिए।', hinglish: 'Yeh entry wapas leni hai? Pushti kijiye.', en: 'Reverse this entry? Please confirm.' });
+    const c = { kind: 'card', id: rid(), p: { type: 'reverse', target, amount: target.amount, issues: [] }, state: 'pending', request_id: rid(), source: 'manual' };
+    feed().push(c);
+    save(c.id); // no confirm: the original stays in the record and can be entered again
   }
 
   function fill(f) {
@@ -265,7 +274,7 @@ export function App() {
     }
     if (f.type) { p.type = f.type; p.payment_mode = f.type === 'credit_sale' ? 'credit' : 'cash'; dropIssues(p, 'mode'); }
     bump();
-    readBack([p]);
+    resolved(card);
   }
 
   async function save(id) {
@@ -280,7 +289,14 @@ export function App() {
       path = '/api/stock'; body = { request_id: c.request_id, product_id: p.product.id, kind: p.type === 'stock_set' ? 'set' : 'add', quantity: p.quantity };
     } else {
       path = '/api/transactions';
-      body = { request_id: c.request_id, type: p.type, amount: p.amount, business_date: p.business_date, category: p.category, payment_mode: p.payment_mode, product_id: p.product?.id, quantity: p.quantity, unit: p.unit, transcript: c.transcript, source: c.source, note: p.note };
+      body = {
+        request_id: c.request_id, type: p.type, amount: p.amount, business_date: p.business_date, category: p.category, payment_mode: p.payment_mode,
+        product_id: p.product?.id, quantity: p.quantity, unit: p.unit, rate: p.rate ?? undefined, transcript: c.transcript, source: c.source, note: p.note,
+        items: p.items?.length ? p.items.map((i) => ({ product_id: i.product?.id || null, name: i.name, quantity: i.quantity, unit: i.unit, rate: i.rate, amount: i.amount })) : undefined,
+        due_date: p.due_date, supplier: p.supplier, device: deviceName(), language: lang,
+        // "check" marks entries Munshi had to work out or guess at, so they can be looked at again
+        confidence: (p.issues || []).some((i) => !['customer_new', 'split_partial'].includes(i.code)) ? 'check' : 'sure',
+      };
       if (p.customer?.status === 'matched') body.customer_id = p.customer.id;
       if (p.customer?.status === 'new') body.new_customer_name = p.customer.name;
     }
@@ -290,14 +306,23 @@ export function App() {
       if (p.type === 'reverse') { p.target.reversed = true; c.afterBalance = res.customer?.balance_paise; }
       else if (path === '/api/stock') c.stockAfter = res.product.quantity;
       else {
-        c.saved = res.transaction; c.afterBalance = res.customer?.balance_paise; c.customerName = res.customer?.name;
+        c.saved = res.transaction; c.afterBalance = res.customer?.balance_paise; c.customerName = res.customer?.name; c.stockLeft = res.stock;
         ctx.current.saved.push({ ...res.transaction, customer_name: res.customer?.name });
         if (res.customer) ctx.current.lastCustomerId = res.customer.id;
       }
       bump();
+      buzz([20, 60, 20]);
       await refresh();
       speak(savedLine(c));
-      maybeAutoClose();
+      // Undo stays available for 6 s even after the sheet closes (reversal, never a delete).
+      if (c.saved && !talk.current.open) {
+        const x = c.saved;
+        toastAdd({
+          title: tr(savedLine(c), lang), description: [c.stockLeft && stockLine(c.stockLeft), x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null].filter(Boolean).join(' · '),
+          onUndo: () => undoSave(c),
+          onEdit: () => setSheet({ kind: 'entry', payload: { type: x.type, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, date: x.business_date, corrects: x.id } }),
+        });
+      }
     } catch (e) {
       if (e.network && p.type !== 'reverse') {
         enqueue({ path, body, cardId: c.id });
@@ -309,8 +334,59 @@ export function App() {
         return;
       }
       c.state = 'failed'; c.error = e.message; bump();
+      buzz(250);
       speak({ hi: 'सेव नहीं हुआ। ' + e.message, hinglish: 'Save nahi hua. ' + e.message, en: 'Not saved. ' + e.message });
     }
+  }
+
+  /** "Cheeni (Sugar): 10 kg left" after a sale took it out of stock. */
+  function stockLine(p) {
+    const nm = p.name.split(' (')[0];
+    const q = +Number(p.quantity).toFixed(2);
+    return tr({ hi: `${nm}: ${q} ${p.unit} बचा${p.is_low ? ' · कम है' : ''}`, hinglish: `${nm}: ${q} ${p.unit} bacha${p.is_low ? ' · kam hai' : ''}`, en: `${nm}: ${q} ${p.unit} left${p.is_low ? ' · running low' : ''}`, ta: `${nm}: ${q} ${p.unit}` }, lang);
+  }
+
+  /** WhatsApp (or the phone's share sheet) with ready text. */
+  async function share(text) {
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+    } catch { /* share cancelled */ }
+  }
+  /** Draft a reorder message to the supplier for a low item. */
+  function reorder(p) {
+    const need = Math.max(1, Math.round(p.low_threshold * 3 - p.quantity));
+    share(t('reorderMsg', { item: p.name.split(' (')[0], qty: `${need} ${p.unit}`, shop: shop || t('myShop') }));
+  }
+  /** Toast for an entry saved from a form or Touch mode: Undo (a reversal) and Edit (a correction). */
+  function announce(res) {
+    const x = res.transaction;
+    buzz([20, 60, 20]);
+    const who = res.customer?.name ? ` · ${res.customer.name}` : '';
+    toastAdd({
+      title: `${t('saved')}: ${tr(TYPE[x.type], lang)} ${inr(x.amount_paise)}${who}`, description: x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null,
+      onUndo: () => (res.original ? undoEdit(x, res.original) : undoSave({ saved: x })),
+      onEdit: () => setSheet({ kind: 'entry', payload: { type: x.type, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, date: x.business_date, corrects: x.id } }),
+    });
+  }
+
+  // Undo of an edit puts the original values back (as one more correction), so nothing is lost.
+  async function undoEdit(x, o) {
+    try {
+      await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Undo edit', changes: { type: o.type, amount: o.amount_paise / 100, customer_id: o.customer_id || null, category: o.category || null, business_date: o.business_date } } });
+      buzz(30); showToast(t('restored')); await refresh();
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function undoSave(c) {
+    if (!c.saved || c.saved.reversed) return;
+    c.saved.reversed = true; bump();
+    try {
+      await api(`/api/transactions/${c.saved.id}/reverse`, { method: 'POST', body: { request_id: rid(), reason: 'Undo after save' } });
+      buzz(30);
+      showToast(tr({ hi: 'वापस ले लिया — रिकॉर्ड में दर्ज है', hinglish: 'Wapas le liya — record mein darj hai', en: 'Undone — kept in the record', ta: 'திரும்பப் பெறப்பட்டது' }, lang));
+      await refresh();
+    } catch (e) { c.saved.reversed = false; bump(); showToast(e.message); }
   }
 
   function savedLine(c) {
@@ -325,7 +401,8 @@ export function App() {
       const nm = p.product.name.split(' (')[0];
       return { hi: `हो गया। ${nm} अब ${c.stockAfter} ${p.unit || p.product.unit}।`, hinglish: `Ho gaya. ${nm} ab ${c.stockAfter} ${p.unit || p.product.unit}.`, en: `Done. ${nm} is now ${c.stockAfter} ${p.unit || p.product.unit}.` };
     }
-    return { hi: `हो गया, ${inrR(p.amount)} दर्ज हुआ।`, hinglish: `Ho gaya, ${inrR(p.amount)} darj hua.`, en: `Done, ${inrR(p.amount)} recorded.` };
+    const what = TYPE[p.type] || {};
+    return { hi: `लिख लिया: ${what.hi || ''} ${inrR(p.amount)}।`, hinglish: `Likh liya: ${what.hinglish || ''} ${inrR(p.amount)}.`, en: `Saved: ${(what.en || '').toLowerCase()} of ${inrR(p.amount)}.`, ta: `பதிவு: ${what.ta || ''} ${inrR(p.amount)}.` };
   }
 
   // ---------------------------------------------------------------- mic
@@ -336,6 +413,7 @@ export function App() {
     if (engine === 'none') { beginTurn(); addBot(STR.noSpeech, { error: true }); speak(STR.noSpeech); return; }
     beginTurn();
     setMic('listening');
+    buzz(30);
     setLive('');
     listener.current = listen(engine, speechLang, {
       onInterim: (txt) => setLive(txt),
@@ -362,60 +440,78 @@ export function App() {
     return 'default';
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
+
   const app = {
     shop, setShop: (v) => { setShopState(v); store.set('shop', v); },
     lang, setLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
-    onMic, handleUtterance, save, queueReverse, closeTalk, refresh, speak, showToast,
+    onMic, handleUtterance, save, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
-    setTab, talk: talk.current, bump, ctx: ctx.current,
+    setTab, go, route: screen, talk: talk.current, bump, ctx: ctx.current, beginTurn,
+    bigText, setBigText: (v) => { setBigText(v); store.set('bigText', v); },
     toggleMute: () => { setMuted((m) => { store.set('muted', !m); if (!m) stopSpeaking(); return !m; }); },
   };
 
-  const Screen = { home: Home, khata: Khata, hisaab: Hisaab, stock: Stock, entries: Entries }[tab];
-  const tabs = [['home', 'home', 'navToday'], ['khata', 'book', 'navKhata'], null, ['hisaab', 'chart', 'navHisaab'], ['stock', 'box', 'navStock']];
-
   if (!onboarded) return <Onboarding lang={lang} setLang={setLang} shop={shop} setShop={app.setShop} onDone={() => { store.set('onboarded', true); setOnboarded(true); }} />;
 
+  const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
+  const Screen = SCREENS[screen.name] || Home;
+  const showNav = TABS.includes(screen.name);
+  const nav = [['home', House, L({ en: 'Home', hi: 'होम', hinglish: 'Home', ta: 'முகப்பு' })], ['khata', BookOpenText, L({ en: 'Khata', hi: 'खाता', hinglish: 'Khata', ta: 'கணக்கு' })], null, ['stock', Package, L({ en: 'Stock', hi: 'माल', hinglish: 'Stock', ta: 'சரக்கு' })], ['stats', ChartBar, L({ en: 'Stats', hi: 'हिसाब', hinglish: 'Stats', ta: 'புள்ளிவிவரம்' })]];
+  const ni = nav.findIndex((n) => n && n[0] === tab);
+  const touchMode = mode === 'touch';
+  const micAction = touchMode ? () => app.openSheet('touch', {}) : onMic;
+  const micLabel = touchMode ? L({ en: 'New sale', hi: 'नई बिक्री', hinglish: 'Nayi sale', ta: 'புதிய விற்பனை' }) : mic === 'listening' ? t('stop') : t('tapToSpeak');
+  const skip = L({ hi: 'मुख्य भाग पर जाएँ', hinglish: 'Main content par jaayein', en: 'Skip to content', ta: 'உள்ளடக்கத்திற்கு செல்' });
+
   return (
-    <div className="shell">
-      <header className="top">
-        <a className="logo" href="/" onClick={(e) => { e.preventDefault(); setTab('home'); }} aria-label="Munshi — home">
-          <ExactLogo head size={40} title="" />
-        </a>
-        <div className="title">
-          <b lang="hi">{shop || t('myShop')}</b>
-          <span className="date">{shortDate(istToday(), 'long')}</span>
+    <div className="relative mx-auto min-h-dvh max-w-[480px] bg-paper text-ink">
+      <a href="#main" className="sr-only z-50 rounded-full bg-forest px-4 py-2 text-lime focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{skip}</a>
+      {(!online || pendingSync > 0) && (
+        <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-ink px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] text-[14px] font-semibold text-white">
+          {!online ? <WifiSlash weight="bold" /> : <ArrowsClockwise weight="bold" />}
+          {!online ? t('offlineBanner') : t('pendingSync', { n: pendingSync })}
         </div>
-        {!online ? (
-          <span className="chip off"><Icon name="offline" size={16} />{t('offline')}</span>
-        ) : pendingSync > 0 ? (
-          <span className="chip sync"><Icon name="sync" size={16} />{pendingSync}</span>
-        ) : null}
-        <button className="ibtn" onClick={app.toggleMute} aria-label={t('sound')} aria-pressed={!muted}><Icon name={muted ? 'mute' : 'speaker'} size={20} /></button>
-        <button className="ibtn" onClick={() => app.openSheet('settings')} aria-label={t('settings')}><Icon name="sliders" size={20} /></button>
-      </header>
-      {!online && <div className="banner" role="status"><Icon name="offline" size={18} /><span>{t('offlineBanner')}</span></div>}
+      )}
+      <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : 'pb-10')}>
+        {data.snapshot ? <Screen app={app} key={screen.name + (screen.id || '')} /> : <Loading app={app} />}
+      </main>
 
-      <main id="main">{data.snapshot ? <Screen app={app} /> : <div className="empty" style={{ marginTop: 24 }}><Munshi expression="thinking" size={56} />{t('thinking')}</div>}</main>
-
-      <nav className="nav" aria-label="Sections">
-        {tabs.map((x) => x ? (
-          <button key={x[0]} className="tab" aria-current={tab === x[0] ? 'page' : undefined} onClick={() => setTab(x[0])}>
-            <Icon name={x[1]} /><span>{t(x[2])}</span>
-          </button>
-        ) : (
-          <div key="fab" className="fab-slot">
-            <button className="fab" data-state={mic} onClick={onMic} aria-label={mic === 'listening' ? 'Stop' : t('tapToSpeak')}>
-              {mic === 'processing' ? <span className="spinner" /> : <Icon name="mic" size={28} />}
-            </button>
-            <span aria-hidden="true">{t('speak')}</span>
+      {showNav && (
+        // Floating dark bar: four tabs around the lime mic (or + in Touch mode).
+        <nav aria-label={L({ en: 'Sections', hi: 'हिस्से', hinglish: 'Sections' })} className="fixed inset-x-0 bottom-[max(20px,env(safe-area-inset-bottom))] z-20 mx-auto max-w-[480px] px-5">
+          <div className="relative grid h-[72px] grid-cols-5 items-center rounded-full bg-[rgba(15,31,23,.94)] shadow-nav backdrop-blur-[16px]">
+            {ni >= 0 && <span aria-hidden="true" className="absolute top-3 size-12 rounded-full bg-lime/16 transition-[left] duration-[400ms] ease-[cubic-bezier(.2,.9,.3,1.1)]" style={{ left: `calc(${ni} * 20% + 10% - 24px)` }} />}
+            {nav.map((n) => n ? (() => {
+              const [key, I, label] = n; const on = tab === key;
+              return (
+                <button key={key} type="button" aria-label={label} aria-current={on ? 'page' : undefined} onClick={() => setTab(key)}
+                  className={cx('relative grid h-[72px] place-items-center border-0 bg-transparent text-[22px] transition-colors duration-300', on ? 'text-lime' : 'text-white/55')}>
+                  <I weight={on ? 'fill' : 'regular'} />
+                </button>
+              );
+            })() : (
+              <button key="mic" type="button" aria-label={micLabel} onClick={micAction} data-state={mic}
+                className="relative grid h-[72px] place-items-center border-0 bg-transparent">
+                <span className="mic-ball grid size-[58px] place-items-center rounded-full text-[24px] text-forest">
+                  {touchMode ? <Plus weight="bold" /> : <Bars live={mic === 'listening'} heights={[9, 17, 24, 14, 8]} />}
+                </span>
+              </button>
+            ))}
           </div>
-        ))}
-      </nav>
+        </nav>
+      )}
 
-      {talk.current.open && <TalkSheet app={app} />}
+      {talk.current.open && <Talk app={app} />}
       {sheet && <Sheets app={app} sheet={sheet} />}
-      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
+
+function Loading({ app }) {
+  return (
+    <div className="flex flex-col items-center gap-4 pt-40 text-sub" role="status">
+      <img src="/brand/munshi-face.png" alt="" className="size-16 animate-pulse" />
+      <span className="text-[15px] font-semibold">{app.t('thinking')}</span>
     </div>
   );
 }

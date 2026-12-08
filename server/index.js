@@ -3,6 +3,7 @@
 
 import './env.js';
 import http from 'node:http';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,7 +97,18 @@ const route = (method, pattern, handler) => routes.push({ method, re: new RegExp
 
 route('GET', '/api/health', () => ({ ok: true, time: new Date().toISOString(), business_date: istDate() }));
 
-route('GET', '/api/config', () => ({
+// Wi-Fi addresses a second phone can open. Only told to a browser that is itself on this
+// machine or the local network, never on a public link.
+const LOCAL_HOST = /^(localhost|127\.|\[?::1\]?|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+function lanUrls(req) {
+  if (!LOCAL_HOST.test(String(req.headers.host || ''))) return [];
+  return Object.values(os.networkInterfaces()).flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal)
+    .map((i) => `http://${i.address}:${PORT}`);
+}
+
+route('GET', '/api/config', ({ req }) => ({
+  lan_urls: lanUrls(req),
   speech: {
     sarvam: sarvamConfigured(),
     sarvam_message: sarvamConfigured() ? 'Sarvam speech is configured' : 'SARVAM_API_KEY not set — using browser speech or typed input',
@@ -173,7 +185,7 @@ route('POST', '/api/tts', async ({ req }) => {
 route('POST', '/api/demo/reset', async ({ req }) => {
   if (!ALLOW_RESET) throw new HttpError(403, 'disabled', 'Reset is disabled');
   const body = await json(req);
-  db.exec('DELETE FROM inventory_events; UPDATE transactions SET reversed_by_id = NULL; DELETE FROM transactions; DELETE FROM products; DELETE FROM customers;');
+  db.exec('DELETE FROM inventory_events; DELETE FROM transaction_items; UPDATE transactions SET reversed_by_id = NULL; DELETE FROM transactions; DELETE FROM products; DELETE FROM customers;');
   if (body.sample !== false) seedSample(db);
   return { ok: true, sample: body.sample !== false };
 });

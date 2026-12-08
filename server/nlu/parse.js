@@ -56,7 +56,8 @@ bhaiya didi uncle aunty mohalle vale vala vali purana purane puraani naya nai su
 
 const STOP_AFTER_NAME = new Set(['ne', 'ko', 'se', 'ka', 'ki', 'ke', 'ji', 'bhai', 'bhaiya', 'didi', 'amma', 'chacha', 'sahab', 'uncle', 'aunty', 'ji.']);
 // Numbers followed by these are counts, not rupees ("12 customer aaye")
-const COUNT_WORDS = new Set(['customer', 'customers', 'grahak', 'log', 'logon', 'bar', 'din', 'ghante', 'ghanta', 'minute', 'admi', 'banda', 'bande']);
+const COUNT_WORDS = new Set(['customer', 'customers', 'grahak', 'log', 'logon', 'bar', 'din', 'ghante', 'ghanta', 'minute', 'admi', 'banda', 'bande',
+  'tarikh', 'tarik', 'tarkh', 'date', 'hafte', 'hafta', 'mahine', 'mahina', 'saptah']);
 
 // ----------------------------------------------------------- vocabularies
 
@@ -194,6 +195,151 @@ function findDate(text, today) {
   return { date: today, explicit: /\b(aj|today)\b/.test(text) };
 }
 
+// ------------------------------------------------------- pay-by date
+
+const WEEKDAYS = [
+  /\b(ravivar|itvar|etvar|sunday)\b/, /\b(somvar|monday)\b/, /\b(mangalvar|mangal|tuesday)\b/, /\b(budhvar|budh|wednesday)\b/,
+  /\b(guruvar|brihaspativar|thursday)\b/, /\b(shukravar|sukravar|friday)\b/, /\b(shanivar|sanivar|saturday)\b/,
+];
+const WILL_PAY = /\b(dega|degi|denge|dengi|dunga|dungi|chukaega|chukayega|chukaegi|chukaenge|lauta\w*|jama kar\w*|ayega|ayegi|dena|pay)\b/;
+
+/**
+ * When udhaar will be paid back, from "kal dega", "agle hafte", "10 din mein", "15 tarikh ko",
+ * "somvar ko", "mahine ke end tak". Returns IST YYYY-MM-DD or null. Never before tomorrow.
+ */
+export function findDueDate(tokens, today) {
+  const text = tokens.join(' ');
+  if (!WILL_PAY.test(text) && !/\b(tak|tk|by|till|until|ko)\b/.test(text)) return null;
+  const [y, m, d] = today.split('-').map(Number);
+  if (/\bkal\b/.test(text) && WILL_PAY.test(text)) return addDays(today, 1);
+  if (/\bparso\b/.test(text) && WILL_PAY.test(text)) return addDays(today, 2);
+  if (/\b(agle|next) (hafte|hafta|week|saptah)\b/.test(text)) return addDays(today, 7);
+  if (/\b(mahine|month)\b[\w\s]{0,6}\b(end|akhir|akhiri|ant)\b/.test(text)) {
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  }
+  if (/\b(agle|next) (mahine|mahina|month)\b/.test(text)) return addDays(today, 30);
+  for (const sp of findNumbers(tokens)) {
+    const next = tokens[sp.end];
+    const after = tokens[sp.end + 1] || '';
+    if (next === 'din' && /^(me|mein|mai|bad|baad|ke|tak|andar)$/.test(after) && sp.value >= 1 && sp.value <= 365) return addDays(today, sp.value);
+    if (/^(hafte|hafta|saptah)$/.test(next) && /^(me|mein|mai|bad|baad|ke|tak)$/.test(after) && sp.value >= 1 && sp.value <= 52) return addDays(today, sp.value * 7);
+    if (/^(tarikh|tarik|tarkh|date)$/.test(next) && Number.isInteger(sp.value) && sp.value >= 1 && sp.value <= 31) {
+      const dim = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+      let yy = y, mm = sp.value > d ? m : m + 1;
+      if (mm > 12) { mm = 1; yy += 1; }
+      const day = Math.min(sp.value, dim(yy, mm));
+      return `${yy}-${String(mm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  const wd = WEEKDAYS.findIndex((re) => re.test(text));
+  if (wd >= 0) {
+    const now = new Date(`${today}T12:00:00Z`).getUTCDay();
+    return addDays(today, ((wd - now + 7) % 7) || 7);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------- supplier
+
+const SUPPLIER_WORD = /^(traders?|agency|agencies|distributors?|suppliers?|stores?|enterprises?|mart|bhandar|wholesale|wale|wala|vale|vala)$/i;
+
+/** "Agarwal Traders se maal aaya", "doodh wale ko 1500 diye" -> "Agarwal Traders", "Doodh wale". Read from the spoken text. */
+export function findSupplier(raw) {
+  const words = String(raw || '').replace(/[।,.!?;:]/g, ' ').split(/\s+/).filter(Boolean);
+  for (let i = 1; i < words.length; i++) {
+    if (!SUPPLIER_WORD.test(words[i])) continue;
+    const name = [];
+    for (let j = i - 1; j >= 0 && name.length < 2; j--) {
+      const w = words[j];
+      const k = skeleton(transliterate(w.toLowerCase()));
+      if (/\d/.test(w) || NOT_NAMES.has(k) || k in UNITS || MONEY_AFTER.has(k) || STOP_AFTER_NAME.has(k)) break;
+      name.unshift(w);
+    }
+    if (!name.length) continue;
+    const word = /^(vale|vala)$/i.test(words[i]) ? 'wale' : words[i].toLowerCase();
+    const label = [...name, word].join(' ');
+    return label.charAt(0).toUpperCase() + label.slice(1).replace(/\b(traders?|agency|agencies|distributors?|suppliers?|stores?|enterprises?|mart|bhandar|wholesale)\b/gi, (m) => m.charAt(0).toUpperCase() + m.slice(1));
+  }
+  return null;
+}
+
+// ---------------------------------------------------- rates and bills
+
+const RATE_LINK = new Set(['rupaye', 'rupay', 'rupe', 'rupiya', 'rupaya', 'rs', 'ka', 'ke', 'ki', 'per', 'prati', 'pr', 'vala', 'vale', 'vali', 'bhav']);
+
+/** "45 rupaye kilo", "45 ka kilo", "₹45 per kg": a price per unit, not a total. */
+function rateSpans(tokens, spans) {
+  const out = [];
+  for (const sp of spans) {
+    let j = sp.end;
+    let linked = 0;
+    while (j < tokens.length && RATE_LINK.has(tokens[j]) && linked < 3) { j++; linked++; }
+    if (tokens[j] === 'ek' || tokens[j] === '1') j++;
+    if (linked && tokens[j] in UNITS) out.push({ ...sp, unit: UNITS[tokens[j]], end: j + 1 });
+  }
+  return out;
+}
+
+const ITEM_STOP = new Set(['aur', 'and', 'ka', 'ke', 'ki', 'ne', 'ko', 'se', 'me', 'mein', 'mai', 'li', 'liya', 'liye', 'diya', 'diye', 'de', 'di',
+  'udhar', 'cash', 'nakad', 'upi', 'online', 'baki', 'khate', 'khata', 'likh', 'do', 'dena', 'dega', 'degi', 'bika', 'biki', 'bike', 'becha', 'bechi',
+  'aya', 'ayi', 'aye', 'mila', 'kharida', 'kharidi', 'mal', 'saman', 'sauda', 'rs', 'rupaye', 'rupay', 'tha', 'thi', 'the', 'hai', 'he', 'ho', 'gaya', 'gayi', '.']);
+
+function productAt(tokens, i, products) {
+  for (const p of products) {
+    for (const k of [p.name, ...(p.aliases || [])].map((a) => skeleton(transliterate(a)))) {
+      if (!k) continue;
+      const parts = k.split(' ');
+      if (parts.every((w, n) => tokens[i + n] === w || (parts.length === 1 && w.length >= 5 && similar(tokens[i + n] || '', w)))) {
+        return { product: { id: p.id, name: p.name, unit: p.unit }, end: i + parts.length };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Bill lines in one sentence: "2 kilo cheeni 90 ka aur 1 packet chai patti 60" or
+ * "atta 4 kilo 180, besan 2 kilo 120". Each line needs a price (an amount, or a rate
+ * with a quantity), otherwise null and the sentence is read the old way.
+ */
+export function findItems(tokens, products) {
+  const spans = findNumbers(tokens);
+  const qty = spans.filter((sp) => tokens[sp.end] in UNITS).map((sp) => ({ ...sp, unit: UNITS[tokens[sp.end]], end: sp.end + 1 }));
+  const rates = rateSpans(tokens, spans.filter((sp) => !qty.some((q) => q.start === sp.start)));
+  const used = new Set([...qty, ...rates].map((x) => x.start));
+  const prices = spans.filter((sp) => !used.has(sp.start) && !COUNT_WORDS.has(tokens[sp.end]));
+
+  // anchors: a known product, or an unknown word right after a quantity ("5 kilo besan")
+  const lines = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const hit = productAt(tokens, i, products);
+    if (hit) { lines.push({ start: i, end: hit.end, product: hit.product, name: hit.product.name }); i = hit.end - 1; continue; }
+    const q = qty.find((x) => x.end === i);
+    if (q && /^[a-z]{3,}$/.test(tokens[i]) && !ITEM_STOP.has(tokens[i]) && !NOT_NAMES.has(tokens[i]) && !(tokens[i] in UNITS)) {
+      lines.push({ start: i, end: i + 1, product: null, name: tokens[i].charAt(0).toUpperCase() + tokens[i].slice(1) });
+    }
+  }
+  if (lines.length < 2) return null;
+  for (let n = 0; n < lines.length; n++) {
+    const L = lines[n];
+    const lo = n ? lines[n - 1].end : 0;
+    const hi = n + 1 < lines.length ? lines[n + 1].start : tokens.length;
+    const q = qty.find((x) => x.end <= L.start && x.start >= lo && L.start - x.end <= 1) || qty.find((x) => x.start >= L.end && x.start - L.end <= 1 && x.end <= hi);
+    if (q) { L.quantity = q.value; L.unit = q.unit; }
+    // the quantity of the next line belongs to it, so stop before it
+    const nextQ = n + 1 < lines.length ? qty.find((x) => x.end <= lines[n + 1].start && lines[n + 1].start - x.end <= 1 && x.start >= L.end) : null;
+    const stop = nextQ ? nextQ.start : hi;
+    const r = rates.find((x) => x.start >= L.end && x.start < stop);
+    const a = prices.find((x) => x.start >= L.end && x.start < stop && (!q || x.start !== q.start));
+    if (a) L.amount = a.value;
+    if (r) L.rate = r.value;
+    if (L.amount == null && L.rate != null && L.quantity) L.amount = Math.round(L.rate * L.quantity * 100) / 100;
+    if (L.amount == null) return null;
+    if (L.rate == null && L.quantity) L.rate = Math.round((L.amount / L.quantity) * 100) / 100;
+  }
+  return lines.map(({ product, name, quantity = null, unit = null, rate = null, amount }) => ({ product, name, quantity, unit, rate, amount }));
+}
+
 function classifyNumbers(tokens) {
   const spans = findNumbers(tokens);
   const money = [];
@@ -271,18 +417,73 @@ export function parseUtterance(rawText, env) {
     return { ...base, kind: 'query', query: parseQuery(tokens, text, env, today) };
   }
 
-  // 4a. Whole-utterance patterns that clause splitting would break apart
-  const whole = parseWhole(tokens, env, today, ctx);
-  if (whole) return { ...base, kind: 'proposals', proposals: whole };
+  // 4a. A bill with several lines ("2 kilo cheeni 90 aur chai patti 60, udhaar")
+  const bill = parseBill(tokens, env, today, ctx);
+  if (bill) return { ...base, kind: 'proposals', proposals: [extras(bill, tokens, rawText, today)] };
 
-  // 4b. Transactions (possibly several in one breath)
+  // 4b. Whole-utterance patterns that clause splitting would break apart
+  const whole = parseWhole(tokens, env, today, ctx);
+  if (whole) return { ...base, kind: 'proposals', proposals: whole.map((p) => extras(p, tokens, rawText, today)) };
+
+  // 4c. One item with a price per unit ("cheeni 45 rupaye kilo, 2 kilo becha") is one entry
+  const spans = findNumbers(tokens);
+  if (rateSpans(tokens, spans).length === 1 && spans.some((sp) => tokens[sp.end] in UNITS && !RATE_LINK.has(tokens[sp.start - 1]))) {
+    const p = parseClause(tokens, env, today, ctx);
+    if (p && BILL_TYPES.has(p.type)) return { ...base, kind: 'proposals', proposals: [extras(p, tokens, rawText, today)] };
+  }
+
+  // 4d. Transactions (possibly several in one breath)
   const proposals = [];
   for (const clause of splitClauses(tokens)) {
     const p = parseClause(clause, env, today, ctx);
-    if (p) proposals.push(p);
+    if (p) proposals.push(extras(p, clause, rawText, today));
   }
   if (proposals.length) return { ...base, kind: 'proposals', proposals };
   return { ...base, kind: 'unknown' };
+}
+
+const BILL_TYPES = new Set(['cash_sale', 'credit_sale', 'stock_purchase']);
+
+function parseBill(tokens, env, today, ctx) {
+  const items = findItems(tokens, env.products);
+  if (!items) return null;
+  const p = parseClause(tokens, env, today, ctx);
+  if (!p || !BILL_TYPES.has(p.type)) return null;
+  const amount = Math.round(items.reduce((a, i) => a + i.amount, 0) * 100) / 100;
+  return {
+    ...p, amount, items, product: null, quantity: null, unit: null,
+    issues: p.issues.filter((i) => i.field !== 'amount'),
+  };
+}
+
+/** Rate, pay-by date and supplier, added to any proposal. */
+function extras(p, tokens, raw, today) {
+  const out = { ...p };
+  if (out.items == null && out.product && out.quantity && out.amount != null && BILL_TYPES.has(out.type)) {
+    out.rate = Math.round((out.amount / out.quantity) * 100) / 100;
+  }
+  if (out.items == null && out.quantity && BILL_TYPES.has(out.type)) {
+    // "cheeni 45 rupaye kilo, 2 kilo": the 45 is a rate, the amount is 2 × 45
+    const r = rateSpans(tokens, findNumbers(tokens))[0];
+    if (r && r.value !== out.quantity) {
+      out.rate = r.value;
+      const sum = Math.round(r.value * out.quantity * 100) / 100;
+      if (out.amount == null || out.amount === r.value || (out.issues || []).some((i) => i.code === 'amount_ambiguous')) {
+        out.amount = sum;
+        out.issues = (out.issues || []).filter((i) => i.field !== 'amount');
+        out.issues.push(issue('amount', 'rate_math', false, { qty: out.quantity, unit: out.unit, rate: r.value, sum }));
+      }
+    }
+  }
+  if (out.type === 'credit_sale') {
+    const due = findDueDate(tokens, today);
+    if (due && due > today) out.due_date = due;
+  }
+  if (out.type === 'stock_purchase' || out.type === 'expense') {
+    const sup = findSupplier(raw);
+    if (sup) out.supplier = sup;
+  }
+  return out;
 }
 
 const PRONOUN = /\b(uska|uske|unka|unke|iska|iske|usne|unhone|usi|use|unko|usko|isko)\b/;
@@ -520,6 +721,7 @@ const ISSUE_TEXT = {
   full_settle: { hi: 'पूरा बाकी चुकाया — पूरी रकम ली।', hinglish: 'Poora baaki chukaya — poori rakam li.', en: 'Full balance settled — using the whole amount owed.' },
   amount_corrected: { hi: 'आपने रकम सुधारी — आख़िरी बताई रकम ली है।', hinglish: 'Aapne amount sudhaara — aakhri bataya amount liya hai.', en: 'You corrected yourself — using the last amount you said.' },
   quantity_missing: { hi: 'कितनी मात्रा?', hinglish: 'Kitni quantity?', en: 'What quantity?' },
+  rate_math: { hi: 'भाव × मात्रा से रकम निकाली है।', hinglish: 'Bhav × quantity se amount nikala hai.', en: 'Amount worked out from rate × quantity.' },
 };
 
 function issue(field, code, blocking, extra = {}) {

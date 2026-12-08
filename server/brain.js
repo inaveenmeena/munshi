@@ -52,6 +52,9 @@ Bookkeeping meaning (be exact, this is money):
 - stock_purchase: buying goods for the shop with a rupee amount. stock_add: goods arrived with quantity but no amount. stock_set: counting what is left.
 - Partial payment "500 ka samaan liya, 200 diye, baaki udhaar" = cash_sale 200 + credit_sale 300 for the same customer.
 - "kal" with past tense = yesterday; "kal dega/degi" = will pay tomorrow (the entry is today).
+- A sale or purchase that names several items is ONE entry with items[] (each: product_id or a spoken name, quantity, unit, rate_rupees per unit, amount_rupees for the line). One item may also go in items[]. Only use prices that were said.
+- Udhaar pay-by date: "kal dega" = tomorrow, "10 din mein" = today + 10, "agle hafte" = today + 7, "15 tarikh" = the next 15th. due_date null if not said.
+- supplier_name: who was paid for a purchase or expense ("Agarwal Traders se maal aaya", "doodh wale ko"), null otherwise.
 - Indian numbers: saade chaar hazaar = 4500, dedh sau = 150, dhai hazaar = 2500, paune do sau = 175.
 
 Hard rules:
@@ -118,7 +121,7 @@ const TOOLS = [
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['type', 'amount_rupees', 'customer_id', 'new_customer_name', 'product_id', 'quantity', 'unit', 'expense_category', 'payment_mode', 'date'],
+        required: ['type', 'amount_rupees', 'customer_id', 'new_customer_name', 'product_id', 'quantity', 'unit', 'expense_category', 'payment_mode', 'date', 'items', 'due_date', 'supplier_name'],
         properties: {
           type: { type: 'string', enum: ENTRY_TYPES },
           amount_rupees: NULLABLE_NUM,
@@ -130,6 +133,18 @@ const TOOLS = [
           expense_category: { anyOf: [{ type: 'string', enum: CATS }, { type: 'null' }] },
           payment_mode: { type: 'string', enum: ['cash', 'upi', 'credit'] },
           date: DATE,
+          items: {
+            anyOf: [{ type: 'null' }, {
+              type: 'array',
+              items: {
+                type: 'object', additionalProperties: false,
+                required: ['product_id', 'name', 'quantity', 'unit', 'rate_rupees', 'amount_rupees'],
+                properties: { product_id: NULLABLE_STR, name: { type: 'string' }, quantity: NULLABLE_NUM, unit: NULLABLE_STR, rate_rupees: NULLABLE_NUM, amount_rupees: NULLABLE_NUM },
+              },
+            }],
+          },
+          due_date: { type: ['string', 'null'], description: 'Udhaar pay-by date YYYY-MM-DD, or null' },
+          supplier_name: NULLABLE_STR,
         },
       },
     },
@@ -311,10 +326,49 @@ export function checkEntry(e, { text, today, customers, products, rulesTypes }) 
     }));
   }
 
+  // bill lines: every price must have been said (or be rate × quantity of said numbers)
+  let items = null;
+  let rate = null;
+  const billType = ['cash_sale', 'credit_sale', 'stock_purchase'].includes(type);
+  if (billType && Array.isArray(e.items) && e.items.length) {
+    const { heard, derived } = heardAmounts(text);
+    const said = (r) => r > 0 && heard.has(Math.round(r * 100));
+    items = e.items.slice(0, 30).map((it) => {
+      const prod = it.product_id ? products.find((x) => x.id === it.product_id) : null;
+      const q = it.quantity > 0 ? it.quantity : null;
+      let r = said(it.rate_rupees) ? it.rate_rupees : null;
+      let a = said(it.amount_rupees) || (it.amount_rupees > 0 && derived.has(Math.round(it.amount_rupees * 100))) ? it.amount_rupees : null;
+      if (a == null && r != null && q) a = Math.round(r * q * 100) / 100;
+      if (r == null && a != null && q) r = Math.round((a / q) * 100) / 100;
+      return { product: prod ? { id: prod.id, name: prod.name, unit: prod.unit } : null, name: prod?.name || String(it.name || '').trim().slice(0, 60) || 'Item', quantity: q, unit: it.unit || prod?.unit || null, rate: r, amount: a };
+    });
+    const sum = items.every((i) => i.amount != null) ? Math.round(items.reduce((x, i) => x + i.amount, 0) * 100) / 100 : null;
+    if (sum != null && amount == null) {
+      amount = sum;
+      const i = issues.findIndex((x) => x.code === 'amount_missing');
+      if (i >= 0) issues.splice(i, 1);
+      if (!heardAmounts(text).heard.has(Math.round(sum * 100))) issues.push(iss('amount', 'derived', false, MSG.derived));
+    } else if (sum != null && Math.abs(sum - amount) > 0.001) {
+      items = items.map((i) => ({ ...i, rate: null, amount: null })); // lines that don't add up keep only what was bought
+    }
+    if (items.length === 1) {
+      const [only] = items;
+      if (only.amount == null && amount != null) only.amount = amount;
+      if (only.rate == null && only.quantity && amount != null) only.rate = Math.round((amount / only.quantity) * 100) / 100;
+      rate = only.rate;
+    }
+  } else if (billType && product && e.quantity > 0 && amount != null) {
+    rate = Math.round((amount / e.quantity) * 100) / 100;
+  }
+  const due_date = type === 'credit_sale' && isYmd(e.due_date) && e.due_date > today && e.due_date <= addDays(today, 366) ? e.due_date : null;
+  const supplier = (type === 'stock_purchase' || type === 'expense') && e.supplier_name && spokenName(e.supplier_name, text)
+    ? e.supplier_name.trim().replace(/\b\w/g, (m) => m.toUpperCase()).slice(0, 80) : null;
+
   return {
     type, amount, customer,
-    product: product ? { id: product.id, name: product.name, unit: product.unit } : null,
-    quantity: e.quantity ?? null, unit: e.unit || product?.unit || null,
+    ...(items ? { items } : {}), ...(rate != null ? { rate } : {}), ...(due_date ? { due_date } : {}), ...(supplier ? { supplier } : {}),
+    product: items && items.length > 1 ? null : product ? { id: product.id, name: product.name, unit: product.unit } : null,
+    quantity: items && items.length > 1 ? null : e.quantity ?? null, unit: items && items.length > 1 ? null : e.unit || product?.unit || null,
     category: type === 'expense' ? (CATS.includes(e.expense_category) ? e.expense_category : 'other') : type === 'stock_purchase' ? 'stock' : null,
     payment_mode: type === 'credit_sale' ? 'credit' : e.payment_mode === 'upi' ? 'upi' : 'cash',
     business_date: date, date_label: dateLabel(date, today), issues, via: 'ai',
@@ -387,7 +441,18 @@ function finalize(db, use, { text, today, rules, seen, toolData, context, ctx })
       const customers = L.listCustomers(db);
       const products = L.listProducts(db);
       const rulesTypes = rules?.kind === 'proposals' ? rules.proposals.map((p) => p.type).filter(Boolean) : null;
-      const proposals = (input.entries || []).slice(0, 6).map((e) => checkEntry(e, { text, today, customers, products, rulesTypes }));
+      const rp = rules?.kind === 'proposals' ? rules.proposals : [];
+      const proposals = (input.entries || []).slice(0, 6).map((e, i) => {
+        const p = checkEntry(e, { text, today, customers, products, rulesTypes });
+        // the rules engine reads dates and suppliers too: use them when the model left them out
+        const r = rp.find((x) => x.type === p.type) || rp[i];
+        if (r && r.type === p.type) {
+          if (!p.due_date && r.due_date) p.due_date = r.due_date;
+          if (!p.supplier && r.supplier) p.supplier = r.supplier;
+          if (!p.items && r.items && p.amount === r.amount) p.items = r.items;
+        }
+        return p;
+      });
       return proposals.length ? { kind: 'proposals', proposals, engine } : null;
     }
     default:

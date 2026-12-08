@@ -10,10 +10,26 @@ export const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 export const addDays = (ymd, d) => { const [y, m, dd] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, dd + d)).toISOString().slice(0, 10); };
 // Dates follow the chosen UI language (Hindi month names in हिंदी, Tamil in தமிழ்), Latin digits always.
 const LOCALE = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN', hinglish: 'en-IN' };
-const uiLocale = () => LOCALE[store.get('lang', 'hi')] || 'en-IN';
+const uiLocale = () => LOCALE[store.get('lang', 'en')] || 'en-IN';
 export const shortDate = (ymd, month = 'short') => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(uiLocale(), { day: 'numeric', month, timeZone: 'UTC', numberingSystem: 'latn' }); };
 export const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
 export const initials = (n = '') => n.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+/** What this phone is called in the book ("Counter phone"); set in Settings, else guessed from the device. */
+export const deviceName = () => {
+  const own = store.get('device', '');
+  if (own) return own;
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android phone' : 'Computer';
+};
+export const billNo = (n) => (n == null ? '' : '#' + String(n).padStart(4, '0'));
+/** "2 kg Cheeni, 1 packet Chai Patti" */
+export const itemsLine = (items = [], max = 2) => {
+  const nm = (i) => (i.name || i.product_name || '').split(' (')[0];
+  const one = (i) => [i.quantity != null ? `${+Number(i.quantity).toFixed(2)} ${i.unit || ''}`.trim() : '', nm(i)].filter(Boolean).join(' ');
+  const head = items.slice(0, max).map(one).join(', ');
+  return items.length > max ? `${head} +${items.length - max}` : head;
+};
 
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('munshi.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -61,3 +77,6 @@ export async function flushQueue() {
   store.set(QKEY, keep);
   return { saved, failed, pending: keep.length };
 }
+
+/** Short vibration on Android (ignored elsewhere): confirms actions in a noisy shop. */
+export const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { /* not supported */ } };

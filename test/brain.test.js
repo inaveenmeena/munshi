@@ -87,3 +87,31 @@ test('leaked tool markup in answer text is split back into the right languages',
   assert.equal(t.en, 'After Mohan, Suresh Patel owes ₹750.');
   assert.ok(!/[<>]/.test(Object.values(t).join('')));
 });
+
+test('bill lines from the model: prices must be heard; the total is their sum', () => {
+  const cheeni = products.find((p) => p.name.startsWith('Cheeni')).id;
+  const chai = products.find((p) => p.name.startsWith('Chai')).id;
+  const text = 'Ramesh ne 2 kilo cheeni 90 ka, ek packet chai patti 60 ka aur 1 sabun 35 ka liya, udhaar';
+  const p = check({ type: 'credit_sale', amount_rupees: null, customer_id: id('Ramesh'), payment_mode: 'credit', items: [
+    { product_id: cheeni, name: 'cheeni', quantity: 2, unit: 'kg', rate_rupees: null, amount_rupees: 90 },
+    { product_id: chai, name: 'chai patti', quantity: 1, unit: 'packet', rate_rupees: null, amount_rupees: 60 },
+    { product_id: null, name: 'sabun', quantity: 1, unit: 'piece', rate_rupees: null, amount_rupees: 35 },
+  ] }, text);
+  assert.equal(p.amount, 185);
+  assert.deepEqual(blocking(p), []);
+  assert.equal(p.items[0].rate, 45);
+  const bad = check({ type: 'cash_sale', amount_rupees: null, items: [{ product_id: null, name: 'atta', quantity: 2, unit: 'kg', rate_rupees: null, amount_rupees: 999 }, { product_id: null, name: 'dal', quantity: 1, unit: 'kg', rate_rupees: null, amount_rupees: 120 }] }, 'atta 2 kilo 80 aur dal 1 kilo 120 becha');
+  assert.equal(bad.amount, null, 'an unheard line price never becomes a total');
+  assert.deepEqual(blocking(bad), ['amount_missing']);
+});
+
+test('pay-by date and supplier from the model are checked', () => {
+  const a = check({ type: 'credit_sale', amount_rupees: 500, customer_id: id('Ramesh'), payment_mode: 'credit', due_date: '2026-12-07' }, 'Ramesh ne 500 udhaar liya agle hafte dega');
+  assert.equal(a.due_date, '2026-12-07');
+  const b = check({ type: 'credit_sale', amount_rupees: 500, customer_id: id('Ramesh'), payment_mode: 'credit', due_date: '2026-11-01' }, 'Ramesh ne 500 udhaar liya');
+  assert.equal(b.due_date, undefined, 'a past pay-by date is dropped');
+  const c = check({ type: 'stock_purchase', amount_rupees: 900, supplier_name: 'agarwal traders' }, 'Agarwal traders se 900 ka maal aaya');
+  assert.equal(c.supplier, 'Agarwal Traders');
+  const d = check({ type: 'stock_purchase', amount_rupees: 900, supplier_name: 'Bansal Agency' }, 'Agarwal traders se 900 ka maal aaya');
+  assert.equal(d.supplier, undefined, 'a supplier that was not said is dropped');
+});

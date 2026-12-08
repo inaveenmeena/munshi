@@ -72,7 +72,52 @@ CREATE TABLE IF NOT EXISTS inventory_events (
   is_sample       INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL
 );
+
+-- The lines of a bill: "2 kg cheeni ₹90, 1 packet chai patti ₹60". Written once with
+-- their entry and never changed; a correction writes a new entry with new lines.
+CREATE TABLE IF NOT EXISTS transaction_items (
+  id              TEXT PRIMARY KEY,
+  transaction_id  TEXT NOT NULL REFERENCES transactions(id),
+  position        INTEGER NOT NULL,
+  product_id      TEXT REFERENCES products(id),
+  name            TEXT NOT NULL,
+  quantity        REAL,
+  unit            TEXT,
+  rate_paise      INTEGER,                   -- price per unit
+  amount_paise    INTEGER                    -- line total
+);
+CREATE INDEX IF NOT EXISTS idx_items_txn ON transaction_items(transaction_id);
 `;
+
+// Columns added after the first release. Old databases get them on start-up.
+const TXN_COLUMNS = {
+  bill_no: 'INTEGER',      // running bill number; a correction keeps the original's number
+  rate_paise: 'INTEGER',   // price per unit for a one-item entry
+  supplier: 'TEXT',        // who was paid, for purchases and expenses
+  due_date: 'TEXT',        // when udhaar should be paid back (IST YYYY-MM-DD)
+  device: 'TEXT',          // which phone recorded it ("Counter phone")
+  language: 'TEXT',        // hi | hinglish | en | ta
+  confidence: 'TEXT',      // sure | check: "check" entries are flagged to look at again
+};
+
+function migrate(db) {
+  const have = new Set(db.prepare('PRAGMA table_info(transactions)').all().map((c) => c.name));
+  for (const [col, type] of Object.entries(TXN_COLUMNS)) {
+    if (!have.has(col)) db.exec(`ALTER TABLE transactions ADD COLUMN ${col} ${type}`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_txn_bill ON transactions(bill_no)');
+  numberBills(db);
+}
+
+/** Give a bill number to entries that have none, in the order they were written. */
+function numberBills(db) {
+  const missing = db.prepare("SELECT id FROM transactions WHERE bill_no IS NULL AND type != 'reversal' ORDER BY business_date, created_at, rowid").all();
+  if (missing.length) {
+    let n = db.prepare('SELECT COALESCE(MAX(bill_no),0) AS n FROM transactions').get().n;
+    const set = db.prepare('UPDATE transactions SET bill_no=? WHERE id=?');
+    for (const r of missing) set.run(++n, r.id);
+  }
+}
 
 export function newId(prefix) {
   return `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -82,6 +127,7 @@ export function openDb(file = process.env.MUNSHI_DB_PATH || './data/munshi.db', 
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  migrate(db);
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM customers').get();
   if (seed && n === 0) seedSample(db);
   return db;
@@ -168,4 +214,5 @@ export function seedSample(db, today = istDate()) {
       );
     }
   });
+  numberBills(db);
 }

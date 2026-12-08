@@ -150,3 +150,90 @@ test('stock: set, add via purchase, reversal removes it; low stock flag', () => 
   L.adjustStock(db, { request_id: 'req_stock_1', product_id: p.id, kind: 'set', quantity: 5 });
   assert.equal(L.listProducts(db)[0].quantity, 5);
 });
+
+test('stock: a sale with an item and quantity takes it out; reversal and correction put it back', () => {
+  const { db } = fresh();
+  const p = L.createProduct(db, { name: 'Cheeni', unit: 'kg', quantity: 12, low_threshold: 10 });
+  const r = add(db, { type: 'cash_sale', amount: 90, product_id: p.id, quantity: 2, unit: 'kg' });
+  assert.equal(r.stock.quantity, 10);
+  add(db, { type: 'credit_sale', amount: 45, product_id: p.id, quantity: 500, unit: 'g', customer_id: L.createCustomer(db, { name: 'Gita' }).id });
+  assert.equal(L.listProducts(db).find((x) => x.id === p.id).quantity, 9.5, '500 g of a kg item is 0.5 kg');
+  const odd = add(db, { type: 'cash_sale', amount: 20, product_id: p.id, quantity: 2, unit: 'packet' });
+  assert.equal(odd.stock, undefined, 'units that do not convert leave stock alone');
+  L.reverseTransaction(db, r.transaction.id, { request_id: req() });
+  assert.equal(L.listProducts(db).find((x) => x.id === p.id).quantity, 11.5);
+  const s = add(db, { type: 'cash_sale', amount: 90, product_id: p.id, quantity: 2, unit: 'kg' });
+  L.correctTransaction(db, s.transaction.id, { quantity: 3 }, { request_id: req() });
+  assert.equal(L.listProducts(db).find((x) => x.id === p.id).quantity, 8.5);
+});
+
+test('stock: a sale never pushes stock below zero, and its reversal puts back only what it took', () => {
+  const { db } = fresh();
+  const p = L.createProduct(db, { name: 'Namak', unit: 'packet', quantity: 1 });
+  const r = add(db, { type: 'cash_sale', amount: 60, product_id: p.id, quantity: 3, unit: 'packet' });
+  assert.equal(r.stock.quantity, 0);
+  L.reverseTransaction(db, r.transaction.id, { request_id: req() });
+  assert.equal(L.listProducts(db).find((x) => x.id === p.id).quantity, 1);
+});
+
+test('bill: several lines add up to the total, each line takes its own stock, and gets a bill number', () => {
+  const { db, ramesh } = fresh();
+  const cheeni = L.createProduct(db, { name: 'Cheeni', unit: 'kg', quantity: 12 });
+  const chai = L.createProduct(db, { name: 'Chai Patti', unit: 'packet', quantity: 5 });
+  const first = add(db, { type: 'cash_sale', amount: 50 });
+  const r = add(db, {
+    type: 'credit_sale', customer_id: ramesh.id, due_date: addDays(TODAY, 7), device: 'Counter phone', language: 'hinglish', confidence: 'sure',
+    items: [{ product_id: cheeni.id, quantity: 2, unit: 'kg', amount: 90 }, { product_id: chai.id, quantity: 1, rate: 60 }],
+  });
+  const t = r.transaction;
+  assert.equal(t.amount_paise, 15000, 'no total said: the lines add up to it');
+  assert.equal(t.bill_no, first.transaction.bill_no + 1);
+  assert.equal(t.items.length, 2);
+  assert.deepEqual(t.items.map((i) => [i.name, i.quantity, i.rate, i.amount]), [['Cheeni', 2, 45, 90], ['Chai Patti', 1, 60, 60]]);
+  assert.equal(t.due_date, addDays(TODAY, 7));
+  assert.equal(t.device, 'Counter phone');
+  assert.equal(t.confidence, 'sure');
+  assert.equal(r.stocks.length, 2);
+  assert.equal(L.listProducts(db).find((p) => p.id === cheeni.id).quantity, 10);
+  assert.equal(L.listProducts(db).find((p) => p.id === chai.id).quantity, 4);
+  assert.equal(r.customer.balance_paise, 15000);
+  L.reverseTransaction(db, t.id, { request_id: req() });
+  assert.equal(L.listProducts(db).find((p) => p.id === cheeni.id).quantity, 12);
+  assert.equal(L.listProducts(db).find((p) => p.id === chai.id).quantity, 5);
+});
+
+test('bill: lines that disagree with the total are refused; bad pay-by dates are refused', () => {
+  const { db, ramesh } = fresh();
+  assert.throws(() => add(db, { type: 'cash_sale', amount: 100, items: [{ name: 'Doodh', amount: 60 }, { name: 'Bread', amount: 30 }] }), { code: 'items_mismatch' });
+  assert.throws(() => add(db, { type: 'cash_sale', items: [{ name: 'Doodh', quantity: 2 }, { name: 'Bread' }] }), { code: 'invalid_amount' });
+  assert.throws(() => add(db, { type: 'credit_sale', amount: 100, customer_id: ramesh.id, due_date: addDays(TODAY, -1) }), { code: 'invalid_due_date' });
+  const cash = add(db, { type: 'cash_sale', amount: 100, due_date: addDays(TODAY, 3) });
+  assert.equal(cash.transaction.due_date, null, 'only udhaar has a pay-by date');
+});
+
+test('rate: worked out from amount and quantity; a rate and a quantity give the amount', () => {
+  const { db } = fresh();
+  const p = L.createProduct(db, { name: 'Atta', unit: 'kg', quantity: 50 });
+  const a = add(db, { type: 'cash_sale', amount: 180, product_id: p.id, quantity: 4 });
+  assert.equal(a.transaction.rate_paise, 4500);
+  assert.equal(a.transaction.items[0].name, 'Atta');
+  const b = add(db, { type: 'cash_sale', items: [{ product_id: p.id, quantity: 3, rate: 42 }] });
+  assert.equal(b.transaction.amount_paise, 12600);
+  assert.equal(b.transaction.product_id, p.id, 'a one-line bill keeps the item on the entry too');
+});
+
+test('correction keeps the bill number and lines; a new total drops the old prices', () => {
+  const { db } = fresh();
+  const p = L.createProduct(db, { name: 'Dal', unit: 'kg', quantity: 20 });
+  const s = add(db, { type: 'stock_purchase', supplier: 'Agarwal Traders', items: [{ product_id: p.id, quantity: 10, rate: 110 }, { name: 'Besan', quantity: 5, amount: 400 }] });
+  assert.equal(s.transaction.amount_paise, 150000);
+  assert.equal(s.transaction.supplier, 'Agarwal Traders');
+  assert.equal(L.listProducts(db)[0].quantity, 30);
+  const c = L.correctTransaction(db, s.transaction.id, { amount: 1450 }, { request_id: req() });
+  assert.equal(c.transaction.bill_no, s.transaction.bill_no);
+  assert.equal(c.transaction.amount_paise, 145000);
+  assert.equal(c.transaction.items.length, 2);
+  assert.equal(c.transaction.items[0].amount, null);
+  assert.equal(c.transaction.supplier, 'Agarwal Traders');
+  assert.equal(L.listProducts(db)[0].quantity, 30, 'stock taken back and added again');
+});
