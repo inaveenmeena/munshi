@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { House, BookOpenText, Package, ChartBar, Plus, WifiSlash, ArrowsClockwise } from '@phosphor-icons/react';
 import { STR, TYPE, LANGS, tr } from './i18n.js';
-import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store, buzz, deviceName, billNo } from './lib.js';
+import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store, buzz, deviceName, billNo, editPayload } from './lib.js';
 import { pickEngine, listen, say, stopSpeaking } from './voice.js';
 import { Home, Khata, Customer, Stock, OrderList, Stats, Sales, CloseDay, DayClosed, Settings } from './Screens.jsx';
 import { Talk } from './Talk.jsx';
@@ -39,7 +39,7 @@ export function App() {
   const [lang, setLangState] = useState(() => store.get('lang', 'en'));
   const [muted, setMuted] = useState(() => store.get('muted', false));
   const [bigText, setBigText] = useState(() => store.get('bigText', false));
-  // Larger text for older eyes: everything is sized in rem, so the root size scales the whole UI.
+  // Larger text for older eyes: every font size is in rem, so the root size scales all text.
   useEffect(() => { document.documentElement.style.fontSize = bigText ? '112.5%' : ''; }, [bigText]);
   const [shop, setShopState] = useState(() => store.get('shop', ''));
   // Where the shopkeeper is: a bottom-bar tab, or a screen pushed on top of one.
@@ -67,6 +67,10 @@ export function App() {
   const ctx = useRef({ lastCustomerId: null, turns: [], saved: [] });
   const listener = useRef(null);
   const closeTimer = useRef(null);
+  // Bumped when Talk is closed: words heard or understood after that are dropped, never saved.
+  const turnGen = useRef(0);
+  // Only the newest refresh() may write data, so a slow older one cannot hide a new entry.
+  const refreshSeq = useRef(0);
 
   const t = (k, vars) => tr(STR[k], lang, vars);
   const L = (obj, vars) => tr(obj, lang, vars);
@@ -80,10 +84,13 @@ export function App() {
   const showToastUndo = (msg, onUndo) => toastAdd({ title: msg, onUndo });
 
   async function refresh() {
+    const seq = ++refreshSeq.current;
     try {
+      // The whole day, not a page of it: Close the day and the Home split add these up.
       const [snapshot, customers, products, todayTx] = await Promise.all([
-        api('/api/snapshot'), api('/api/customers'), api('/api/products'), api(`/api/transactions?date=${istToday()}&limit=60`),
+        api('/api/snapshot'), api('/api/customers'), api('/api/products'), api(`/api/transactions?date=${istToday()}&limit=5000`),
       ]);
+      if (seq !== refreshSeq.current) return;
       setData({ snapshot, customers, products, todayTx });
       setOnline(true);
     } catch (e) {
@@ -148,6 +155,9 @@ export function App() {
   }
   function closeTalk() {
     clearTimeout(closeTimer.current);
+    turnGen.current += 1;
+    if (listener.current) { listener.current.abort(); listener.current = null; }
+    setMic('idle');
     const p = pending();
     p.forEach((c) => { c.state = 'cancelled'; });
     talk.current = { open: false, feed: [], line: null };
@@ -174,18 +184,21 @@ export function App() {
       recent: ctx.current.turns.slice(-6),
     };
     ctx.current.turns.push({ role: 'shopkeeper', text });
+    const gen = turnGen.current;
     let r;
     try {
       const useEnglish = english && !/[ऀ-ॿ]/.test(text) && !/[a-z]/i.test(text);
       r = await api('/api/understand', { method: 'POST', body: { text: useEnglish ? english : text, context } });
       if (r.kind === 'unknown' && english && english !== text) r = await api('/api/understand', { method: 'POST', body: { text: english, context } });
     } catch (e) {
+      if (gen !== turnGen.current) return;
       setMic('idle');
       const msg = e.network ? STR.offlineBanner : { hi: e.message, hinglish: e.message, en: e.message };
       addBot(msg, { error: true, retry: { text, source } });
       speak(msg);
       return;
     }
+    if (gen !== turnGen.current) return; // closed while Munshi was reading it
     setMic('idle');
     route(r, text, source);
   }
@@ -307,7 +320,7 @@ export function App() {
       else if (path === '/api/stock') c.stockAfter = res.product.quantity;
       else {
         c.saved = res.transaction; c.afterBalance = res.customer?.balance_paise; c.customerName = res.customer?.name; c.stockLeft = res.stock;
-        ctx.current.saved.push({ ...res.transaction, customer_name: res.customer?.name });
+        ctx.current.saved.push(Object.assign(res.transaction, { customer_name: res.customer?.name }));
         if (res.customer) ctx.current.lastCustomerId = res.customer.id;
       }
       bump();
@@ -320,7 +333,7 @@ export function App() {
         toastAdd({
           title: tr(savedLine(c), lang), description: [c.stockLeft && stockLine(c.stockLeft), x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null].filter(Boolean).join(' · '),
           onUndo: () => undoSave(c),
-          onEdit: () => setSheet({ kind: 'entry', payload: { type: x.type, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, date: x.business_date, corrects: x.id } }),
+          onEdit: () => setSheet({ kind: 'entry', payload: editPayload(x) }),
         });
       }
     } catch (e) {
@@ -346,6 +359,20 @@ export function App() {
     return tr({ hi: `${nm}: ${q} ${p.unit} बचा${p.is_low ? ' · कम है' : ''}`, hinglish: `${nm}: ${q} ${p.unit} bacha${p.is_low ? ' · kam hai' : ''}`, en: `${nm}: ${q} ${p.unit} left${p.is_low ? ' · running low' : ''}`, ta: `${nm}: ${q} ${p.unit}` }, lang);
   }
 
+  /** Save from a form, Touch mode or a khata button. Offline, the entry waits on this phone
+   *  and is sent with the same request_id later. Returns the server reply, or null if queued. */
+  async function post(path, body) {
+    try { return await api(path, { method: 'POST', body }); } catch (e) {
+      if (!e.network) throw e;
+      enqueue({ path, body });
+      setPendingSync(queued().length);
+      setOnline(false);
+      buzz([20, 60, 20]);
+      showToast(tr(STR.queuedNote, lang));
+      return null;
+    }
+  }
+
   /** WhatsApp (or the phone's share sheet) with ready text. */
   async function share(text) {
     try {
@@ -366,14 +393,17 @@ export function App() {
     toastAdd({
       title: `${t('saved')}: ${tr(TYPE[x.type], lang)} ${inr(x.amount_paise)}${who}`, description: x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null,
       onUndo: () => (res.original ? undoEdit(x, res.original) : undoSave({ saved: x })),
-      onEdit: () => setSheet({ kind: 'entry', payload: { type: x.type, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, date: x.business_date, corrects: x.id } }),
+      onEdit: () => setSheet({ kind: 'entry', payload: editPayload(x) }),
     });
   }
 
   // Undo of an edit puts the original values back (as one more correction), so nothing is lost.
+  // The amount is sent only if the edit changed it: sending it clears the bill's line prices.
   async function undoEdit(x, o) {
+    const changes = { type: o.type, customer_id: o.customer_id || null, category: o.category || null, business_date: o.business_date, payment_mode: o.payment_mode || undefined, supplier: o.supplier || undefined, due_date: o.due_date || undefined };
+    if (o.amount_paise !== x.amount_paise) changes.amount = o.amount_paise / 100;
     try {
-      await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Undo edit', changes: { type: o.type, amount: o.amount_paise / 100, customer_id: o.customer_id || null, category: o.category || null, business_date: o.business_date } } });
+      await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Undo edit', changes } });
       buzz(30); showToast(t('restored')); await refresh();
     } catch (e) { showToast(e.message); }
   }
@@ -415,9 +445,10 @@ export function App() {
     setMic('listening');
     buzz(30);
     setLive('');
+    const gen = turnGen.current;
     listener.current = listen(engine, speechLang, {
       onInterim: (txt) => setLive(txt),
-      onFinal: (r) => handleUtterance(r.text, 'voice', r.engine === 'sarvam' ? `Sarvam · ${r.language || ''}` : r.language, r.english),
+      onFinal: (r) => gen === turnGen.current && handleUtterance(r.text, 'voice', r.engine === 'sarvam' ? `Sarvam · ${r.language || ''}` : r.language, r.english),
       onError: (msg) => {
         const denied = /permission|ijaazat|allow/i.test(msg);
         addBot(denied ? STR.micBlocked : { hi: msg, hinglish: msg, en: msg }, { error: true });
@@ -444,7 +475,7 @@ export function App() {
   const app = {
     shop, setShop: (v) => { setShopState(v); store.set('shop', v); },
     lang, setLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
-    onMic, handleUtterance, save, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
+    onMic, handleUtterance, save, post, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
     setTab, go, route: screen, talk: talk.current, bump, ctx: ctx.current, beginTurn,
     bigText, setBigText: (v) => { setBigText(v); store.set('bigText', v); },
@@ -467,7 +498,7 @@ export function App() {
     <div className="relative mx-auto min-h-dvh max-w-[480px] bg-paper text-ink">
       <a href="#main" className="sr-only z-50 rounded-full bg-forest px-4 py-2 text-lime focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{skip}</a>
       {(!online || pendingSync > 0) && (
-        <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-ink px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] text-[14px] font-semibold text-white">
+        <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-ink px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] text-[0.875rem] font-semibold text-white">
           {!online ? <WifiSlash weight="bold" /> : <ArrowsClockwise weight="bold" />}
           {!online ? t('offlineBanner') : t('pendingSync', { n: pendingSync })}
         </div>
@@ -485,14 +516,14 @@ export function App() {
               const [key, I, label] = n; const on = tab === key;
               return (
                 <button key={key} type="button" aria-label={label} aria-current={on ? 'page' : undefined} onClick={() => setTab(key)}
-                  className={cx('relative grid h-[72px] place-items-center border-0 bg-transparent text-[22px] transition-colors duration-300', on ? 'text-lime' : 'text-white/55')}>
+                  className={cx('relative grid h-[72px] place-items-center border-0 bg-transparent text-[1.375rem] transition-colors duration-300', on ? 'text-lime' : 'text-white/55')}>
                   <I weight={on ? 'fill' : 'regular'} />
                 </button>
               );
             })() : (
               <button key="mic" type="button" aria-label={micLabel} onClick={micAction} data-state={mic}
                 className="relative grid h-[72px] place-items-center border-0 bg-transparent">
-                <span className="mic-ball grid size-[58px] place-items-center rounded-full text-[24px] text-forest">
+                <span className="mic-ball grid size-[58px] place-items-center rounded-full text-[1.5rem] text-forest">
                   {touchMode ? <Plus weight="bold" /> : <Bars live={mic === 'listening'} heights={[9, 17, 24, 14, 8]} />}
                 </span>
               </button>
@@ -511,7 +542,7 @@ function Loading({ app }) {
   return (
     <div className="flex flex-col items-center gap-4 pt-40 text-sub" role="status">
       <img src="/brand/munshi-face.png" alt="" className="size-16 animate-pulse" />
-      <span className="text-[15px] font-semibold">{app.t('thinking')}</span>
+      <span className="text-[0.9375rem] font-semibold">{app.t('thinking')}</span>
     </div>
   );
 }

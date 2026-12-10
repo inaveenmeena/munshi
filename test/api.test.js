@@ -78,3 +78,24 @@ test('paid routes are rate-limited per visitor', async () => {
   assert.ok(codes.includes(429), 'some requests must be refused with 429');
   assert.equal((await call('/api/config')).status, 200, 'free routes are not limited');
 });
+
+test('a malformed URL gets 400 and the server keeps running', async () => {
+  const res = await fetch(base + '/%E0%A4%A');
+  assert.equal(res.status, 400);
+  assert.equal((await call('/api/health')).status, 200);
+});
+
+test('a spoofed X-Forwarded-For does not reset the per-visitor limit', async () => {
+  // MUNSHI_TRUSTED_PROXIES is 0 here, so the header must be ignored.
+  const res = await fetch(base + '/api/tts', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' }, body: JSON.stringify({ text: 'namaste' }) });
+  assert.equal(res.status, 429);
+});
+
+test('writes from another website are refused', async () => {
+  const plain = await fetch(base + '/api/transactions', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ request_id: 'req_csrf_plain_01', type: 'cash_sale', amount: 10 }) });
+  assert.equal(plain.status, 403);
+  const foreign = await fetch(base + '/api/demo/reset', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
+  assert.equal(foreign.status, 403);
+  const own = await fetch(base + '/api/transactions', { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ request_id: 'req_csrf_own_0001', type: 'cash_sale', amount: 10 }) });
+  assert.equal(own.status, 201);
+});

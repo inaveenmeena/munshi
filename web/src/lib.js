@@ -74,9 +74,16 @@ export async function flushQueue() {
       else failed.push({ ...it, error: e.message });
     }
   }
-  store.set(QKEY, keep);
-  return { saved, failed, pending: keep.length };
+  // Re-read the queue: entries added while we were sending must survive. Drop only
+  // the ones this pass settled (saved, or refused by the server).
+  const done = new Set([...saved, ...failed].map((it) => it.body.request_id));
+  const left = queued().filter((q) => !done.has(q.body.request_id));
+  store.set(QKEY, left);
+  return { saved, failed, pending: left.length };
 }
 
 /** Short vibration on Android (ignored elsewhere): confirms actions in a noisy shop. */
 export const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { /* not supported */ } };
+
+/** What the edit form needs to open on a saved entry without changing anything by itself. */
+export const editPayload = (x) => ({ type: x.type, amount: x.amount_paise / 100, mode: x.payment_mode, supplier: x.supplier || '', customerId: x.customer_id || '', category: x.category, date: x.business_date, corrects: x.id });

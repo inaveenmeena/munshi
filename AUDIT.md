@@ -1,172 +1,141 @@
-# MUNSHI — Product Design & Functional Audit
+# Munshi audit — 10 Dec 2026
 
-Audited 30 Nov 2026 against the running build (mobile viewport 375×812) and the source.
-The design pass follows the **unslop** method by Damir Sokolovsky ([@heydamir](https://x.com/heydamir), CC BY 4.0): audit against its list of slop signs, set a direction, then fix in nine passes.
+Run with ECC 2.2.3 (`ecc@ecc`, project scope) on branch `redesign-shadcn` at `49c0075`. Five passes:
 
----
+- design-system: Mode 2 visual audit and Mode 3 slop check
+- react-reviewer with click-path-audit
+- a11y-architect with frontend-a11y
+- security-reviewer with production-audit
+- performance-optimizer with react-performance
 
-## 0. Verdict
+Every finding was confirmed in code or at runtime; unconfirmed candidates were dropped. Tests pass 73/73 and the build is green. This replaces the 30 Nov audit of the old design (see git history).
 
-| Area | Grade | One line |
-|---|---|---|
-| Ledger / accounting core | **Good** | Integer paise, immutable rows, reversals, idempotent saves. Numbers come from SQL, never from a model. Keep this. |
-| Understanding speech ("intelligence") | **Weak** | There is **no ML in the default path.** Understanding is about 400 lines of regex and keyword rules. It handles the 15 scripted demo lines and breaks on ordinary variations, sometimes **confidently and in the wrong direction**. |
-| Voice UX | **Weak** | Voice is the input, but the rest of the loop is visual. Munshi says *"check kar lijiye"* instead of reading the entry back, so you cannot confirm with your eyes on a customer. |
-| Visual design | **Light-to-medium slop** | Warm and readable, but too many hues, too many sizes and weights, emoji as icons, shadows on every surface, equal-card grids, and no signature. It could be any fintech template. |
+**Verdict:** do not share the public demo link until the three items in P0 are fixed. Each is roughly 10 lines.
 
----
+**Status (10 Dec 2026):** P0 and P1 are fixed, with regression tests for the crash, the spoofed header, cross-site writes and the offline-queue race (77/77 pass). P2–P4 are still open. Render's real `X-Forwarded-For` shape is unverified; with `MUNSHI_TRUSTED_PROXIES=1`, an extra proxy hop would make visitors share one limit (safe, but stricter).
 
-## 1. What model / AI is actually used today
+## P0 — fix before sharing the link
 
-| Layer | What runs now | Notes |
-|---|---|---|
-| Speech-to-text | **Browser Web Speech API**, `lang=hi-IN` (Chrome sends audio to Google's cloud recogniser) | Single utterance, `maxAlternatives = 1`, confidence score ignored. No custom vocabulary, so customer names get mangled. Fails on Firefox and in iOS in-app browsers. |
-| | Sarvam `saarika:v2.5` (STT) and `saaras:v2.5` (translate) | **Written but never run.** No `SARVAM_API_KEY` is set and it is untested. |
-| Intent and entities | **No model.** `server/nlu/parse.js`: keyword regex, a Devanagari transliterator, an Indian-number parser and Levenshtein name matching | Deterministic and fast, but it only knows the phrasings I wrote it for. |
-| LLM | Claude `claude-opus-5-5` through `@anthropic-ai/sdk`, structured JSON output (`server/llm.js`) | **Effectively never runs:** (a) `ANTHROPIC_API_KEY` is not set; (b) even with a key it only fires when the rules return `unknown`, and the rules almost always return *something*, often something wrong. (c) Opus is the slowest and most expensive choice for a 1-second shop interaction. |
-| Answering questions | 13 hard-coded intents, each with a template answer | Numbers are correct (from SQL). Any question outside the 13 falls back to the full-day summary. |
-| Text-to-speech | Browser `speechSynthesis` `hi-IN` | Voice quality depends on the OS. Sarvam `bulbul:v2` is written but unused. |
+1. **One URL crashes the server.**
+   - Where: `server/index.js:68`.
+   - What: `GET /%E0%A4%A` throws a URIError inside `decodeURIComponent`, outside any try/catch, and Node exits. Render restarts the container and the ephemeral SQLite loses every entry.
+   - Reproduced: yes.
+   - Fix: catch and return 400, and wrap the whole handler in a try/catch backstop.
+2. **Spend limit is bypassable and has no global cap.**
+   - Where: `server/index.js:203`, `server/index.js:208`.
+   - What:
+     - The rate limiter keys on the left-most `X-Forwarded-For` entry, which the client controls.
+     - At 5000 keys the map is cleared, which resets everyone's counters.
+     - There is no daily cap on Claude or Sarvam calls.
+   - Fix: use the right-most proxy hop, evict only expired keys, and add a `MUNSHI_DAILY_PAID_CALLS` budget.
+3. **CSRF on local and LAN installs.**
+   - Where: `server/index.js:56-60`, `docker-compose.yml:14`.
+   - What: a `text/plain` POST from any website is accepted. Compose defaults reset to on, so any page can wipe the ledger.
+   - Fix: require `application/json` and reject a foreign `Origin`.
 
-**So "it is dumb" is accurate.** It is a rules engine dressed as a conversation.
+## P1 — bugs a shopkeeper will hit
 
----
-
-## 2. Functional audit — real failures
-
-I ran 22 natural phrasings a kirana owner would actually say (not my demo lines) through the live parser:
-
-| Shopkeeper says | Means | MUNSHI proposes | Severity |
+| # | Where | What goes wrong | Fix |
 |---|---|---|---|
-| *Imran ka udhaar 250 kam kar do* | Collection, Imran's balance −250 | **Credit sale +250** (opposite direction) | 🔴 Critical |
-| *Ramesh ko 500 ka maal de diya, baad mein dega* | Credit sale to Ramesh | **Stock purchase ₹500**, no customer | 🔴 Critical |
-| *Mohan ka 300 aa gaya* | Collection from Mohan | **Stock purchase ₹300** | 🔴 Critical |
-| *Sunita didi 2 kilo cheeni aur 1 litre tel le gayi, 260 ka, paise kal dengi* | One credit sale, ₹260, Sunita | **Three broken cards**, and "kal dengi" (tomorrow) became *yesterday* | 🔴 |
-| *Ramesh ne 500 ka samaan liya, 200 diye baaki udhaar* | Sale 500 = cash 200 + credit 300 | A cash sale of 500 plus a credit of 200 with no customer | 🔴 |
-| *aaj galla 6200 ka hua* | Cash sale ₹6,200 | "Type unclear". Bug: the spelling normaliser turns `galla` into `gala`, so the keyword never matches | 🟠 |
-| *doodh wale ko 1500 diye* | Supplier payment / expense | "Type unclear" | 🟠 |
-| *uske khate mein 100 aur jod do* | +100 credit to the last customer | "Type unclear", pronoun not resolved | 🟠 |
-| *Ramesh ne is mahine kitna udhaar liya?* | Credit Ramesh took this month | Ramesh's **current balance** (the period is ignored) | 🟠 |
-| *Mohan ne pichhle hafte kitna diya?* | Mohan's repayments last week | Mohan's current balance | 🟠 |
-| *Kitne ki sale hui aaj UPI mein?* | UPI sales today | All sales today (the UPI filter is ignored) | 🟡 |
+| 4 | `Talk.jsx:24`, `App.jsx:410` | Tapping X while listening still saves what was said (`stop()` lets `onFinal` fire) | `abort()` on close; ignore `onFinal` when closed |
+| 5 | `lib.js:65-77` | An entry queued while the offline queue is flushing is overwritten and lost | Merge with `queued()` at the end; drop only sent request_ids |
+| 6 | `App.jsx:85` | `todayTx` has `limit=60`, so busy days give a wrong Close-the-day expected cash and a wrong Home split | No limit for one date, or use server totals |
+| 7 | `Screens.jsx:286` | Double-tap on "Got money back" records the collection twice | Busy flag and a stable request_id |
+| 8 | `App.jsx:323,369` | Edit from the toast turns a UPI sale into cash | Pass `mode: x.payment_mode` |
+| 9 | `Sheets.jsx:179` | Any edit wipes per-item prices on the bill | Send `amount` only if changed |
+| 10 | `Sheets.jsx:320` | Saving only the "warn below" value adds +1 stock | Post `quantity: 0` or the threshold only |
+| 11 | `Talk.jsx:352` | A voice undo shows "Sale saved ₹500" on the Done screen | Use the `rev` kind and label for reverse cards |
+| 12 | `App.jsx:251,310` | Voice "undo" retries an entry the Undo button already reversed | Mark the same object, or match by id |
+| 13 | `App.jsx:376` | Undo of an edit drops `payment_mode`, `supplier` and `due_date` | Include them |
+| 14 | `Sheets.jsx:110,186`, `Screens.jsx:293` | Touch, form and customer saves never queue offline | `enqueue` on `e.network` |
+| 15 | `App.jsx:82` | Overlapping `refresh()` calls can land stale data last | Sequence ref; ignore stale responses |
+| 16 | `ui.jsx:7` | `R()` rounds to whole rupees: "Short by ₹0" shows in red | Show paise when non-zero |
+| 17 | `App.jsx:43` | "Larger text" does nothing: all 269 font sizes are px; verified 15px stays 15px | Move the type scale to rem tokens |
 
-> **Update 30 Nov:** every row above is now fixed in the rules engine and covered by regression tests in `test/nlu.test.js` (41 tests passing). The root causes below still apply to new, unseen phrasings, which is why the Haiku plan in §3 remains the next step.
+## P2 — accessibility (WCAG 2.2)
 
-The confidently wrong rows are the real danger. They show up as clean cards with no warning. The confirmation card is the only safety net, and a busy shopkeeper will tap "Sahi hai" on a clean-looking card.
+- **Talk overlay** (`Talk.jsx:45,90,369`):
+  - No Escape, focus trap or focus return.
+  - Content behind it stays tabbable.
+  - Fix: one persistent dialog wrapper and `inert` on main and nav.
+- **Sheet** (`ui.jsx:178`):
+  - No focus trap.
+  - Focus is restored to a removed node, because `autoFocus` runs before the effect.
+  - Six sheets have no close button (`Sheets.jsx:126,190,337,365,387,414`).
+  - Fix: add a labelled close button to the Sheet header.
+- **Announcements:**
+  - "Saved" is never announced, because live regions mount already filled (`Talk.jsx:97,372`).
+  - The interim transcript is `aria-live` and talks over the user (`Talk.jsx:59`).
+- **Focus ring:** `#17A86B` on paper is 2.8:1 (`styles.css:70`). Use forest on light backgrounds and lime on dark ones.
+- **Pay buttons:** they look disabled but are still active when no amount is entered (`Sheets.jsx:134`).
+- **Toasts:** they vanish after 6 s with Undo and 2.4 s without, and errors are not `role="alert"` (`ui.jsx:211`).
+- **Targets under 44 px:**
+  - segmented controls (40)
+  - Switch (30)
+  - "Hear it" (36)
+  - "See all" (35)
+  - the opening-cash edit button (~24)
+  - the transcript speaker button (36)
+- **Language:**
+  - Tamil falls back to English with no `lang` marker.
+  - Language names and demo phrases have no `lang` attribute.
+- **Stepper:** values are not announced, and its labels are always English.
 
-### Root causes
-1. **Rules first, LLM last.** The model is only asked when the rules give up, so it can never catch the rules being wrong.
-2. **Keyword-to-intent mapping has no grammar of direction.** `kam kar do`, `aa gaya`, `ko … de diya` all flip meaning, and regex does not capture who gave money to whom.
-3. **No confidence signal.** Every proposal looks equally certain, whether it was an exact pattern match or a guess.
-4. **Questions are a fixed menu.** There is no way to combine customer × period × payment mode × type.
-5. **Thin context.** Only the last customer and the one pending card are remembered. There is no list of recent turns, and the shop's own vocabulary is never used to help speech recognition.
-6. **The test set is my own 15 phrases.** 29 green tests prove the demo, not real-world accuracy.
+## P3 — performance (cheap Android phones, patchy data)
 
----
+| # | Where | Cost | Fix |
+|---|---|---|---|
+| 1 | `server/index.js:72` | Every open re-downloads 545 KB JS and 39 KB CSS: `no-cache`, no ETag, no compression | Precompressed brotli/gzip; `immutable` on `/assets/*` |
+| 2 | `public/sw.js` | No offline cold start: hashed assets and fonts not cached, API never cached, so `Loading` shows forever | Cache-first assets; keep last snapshot in IDB |
+| 3 | `Screens.jsx:20` | `useRecent` pulls `limit=3000` all-time rows (~2 MB at scale), five callers, refetched after every save | Pass `from`/`to`; one shared 30-day cache, or aggregate endpoints |
+| 4 | `index.html:12` | Google Fonts block render; Mukta loads 5 weights (~400 KB for Hindi) | Self-host, drop 400/500, preload 600/700 |
+| 5 | Phosphor imports | 155 KB (28 % of the JS) for 55 icons | Local inline-SVG icon set |
+| 6 | `App.jsx:82` | 5–6 requests per voice entry | Apply the POST response locally; refetch snapshot only |
+| 7 | — | No code splitting | `React.lazy` for Sheets, Onboarding and secondary screens (precache them) |
+| 8 | `App.jsx:63,443` | Every `bump()` re-renders the whole tree; `useCountUp` re-renders Home about 78 times | External store for the talk feed; leaf `<CountUp>` |
+| 9 | `public/brand/` | 1424 px logos (98 KB and 74 KB) shown at 110 px | 3× WebP or SVG, about 5 KB each |
 
-## 3. Best-practice architecture (what "smart but trustworthy" looks like)
+## P4 — design system (ECC design-system, Mode 2)
 
-Keep the principle: **the LLM proposes, the code verifies, the human confirms, the ledger is the only truth.** Change who does the understanding.
-
-```
- mic ─► STT (Sarvam saarika, code-mixed, streaming partials)
-          │ transcript + alternates + confidence
-          ▼
- LLM extractor (tool use, strict schema)  ◄── context: customer list (id, name, note),
-          │  propose_entries[] / ask_ledger / clarify      products, last 6 turns, today's date
-          ▼
- Deterministic VERIFIER (today's rules, repurposed)
-   • every amount must appear in the transcript (numbers.js) → else blocking "amount?"
-   • customer_id must exist; a new name must appear in the transcript
-   • direction words (kam, wapas, aa gaya, de diya … ko) cross-checked against type
-   • rules result vs LLM result disagree → card flagged "please check type/amount"
-          ▼
- Confirmation card + SPOKEN READ-BACK ("Ramesh, paanch sau, udhaar — sahi?")
-          ▼
- ledger.js (unchanged)  →  answers via read-only TOOLS, never free text numbers
-```
-
-### Concrete recommendations
-
-| # | Change | Why |
+| Dimension | Score | Evidence |
 |---|---|---|
-| A1 | **LLM-first extraction with tool use.** Tools: `propose_entries(entries[])`, `clarify(question, field, options)`, plus read-only query tools (`get_summary(from,to,type?,mode?)`, `get_customer(id, from?, to?)`, `list_debtors()`, `expenses_by_category(from,to)`, `stock(product?)`). Use `strict: true` schemas. | Handles direction, partial payments, multiple items, pronouns and any question shape. Answers are composed only from tool results. |
-| A2 | **Model: `claude-haiku-5-5`** for extraction and simple questions (fast and cheap, $0.10/$0.50 per M tokens), low effort. Escalate to `claude-sonnet-5-5` only for multi-step questions. Not Opus. | A shop interaction needs to finish in about 1.5 s. Opus adds latency and cost with no benefit for a constrained schema. |
-| A3 | **Prompt-cache the shop context** (customer list, products, the system prompt with vocabulary such as galla, baaki, jama, maal, khata). | Lower latency and cost on every turn. |
-| A4 | **Keep the rules as a verifier and offline fallback**, not as the brain. Add the grounding checks above. Any rules-vs-LLM disagreement becomes a visible warning. | Kills "confidently wrong" without losing determinism. |
-| A5 | **Confidence-driven UX.** High confidence and no disagreement: one-tap or voice "haan". Low confidence: the card opens with the uncertain field highlighted and the question spoken. | Saves taps when sure, adds friction only when needed. |
-| A6 | **STT: Sarvam saarika as primary** (built for Indian code-mixed speech), browser as fallback. Use streaming partials if the provider supports them. Use the STT confidence and alternatives. Fuzzy-correct names against the khata list. | The Web Speech API is weak on Hinglish, names and numbers in noise. Test with real shop audio before claiming accuracy. |
-| A7 | **Spoken read-back** of every proposal (type, name, amount, the effect on the balance). | True eyes-free use. This is the main voice-UX gap. |
-| A8 | **Conversation memory:** the last 6 turns go to the model. Support *"aur 200 ka bhi"*, *"nahi, Mohan ka"*, *"usko 100 aur"*. | This is how people actually talk at a counter. |
-| A9 | **Eval set before tuning:** 150–300 real utterances recorded from 5–10 shops, each labelled with the expected JSON. Measure type accuracy, exact amount, exact customer and above all the **confidently-wrong rate** (target < 1%). Run it in CI. | Without this you cannot tell whether a change helped. |
-| A10 | **Item-level capture** (*"2 kilo cheeni 90"*) so stock can go down on sales. | Unlocks real inventory later. P1. |
+| Colour consistency | 6 | 26 raw hex values in JSX outside the `@theme` tokens |
+| Typography hierarchy | 5 | 23 distinct font sizes (11–60 px), all px |
+| Spacing rhythm | 7 | Mostly the Tailwind scale; some arbitrary values |
+| Component consistency | 6 | 16 distinct corner radii (3–36 px) |
+| Responsive | 8 | No overflow at 320 px |
+| Dark mode | n/a | None; acceptable for this product |
+| Animation | 8 | Purposeful; reduced motion covered globally |
+| Accessibility | 5 | See P2 |
+| Information density | 8 | Clean screens; one job each |
+| Polish | 7 | Empty, loading and error states exist; "Close the day" shows at 9 am with zero sales |
 
----
+Slop check: clean. The gradients mean something (hero, night screens), and there is no purple-blue default and no glass for its own sake.
 
-## 4. Product-design audit (unslop method)
+**Suggested design work:**
 
-### 4.1 Signs found
+- A type scale of 6 rem steps (12, 14, 16, 20, 28, 44) as `--text-*` tokens.
+- A radius scale of 4 steps (12, 20, 28, full).
+- Move the 26 raw hex values into tokens.
+- Show "Close the day" only after 5 pm or once there is at least one entry.
 
-**Surfaces and color**
-- Nine semantic hues in the chrome (`--primary` green, `--gold`, `--udhaar` red, `--collect` blue, `--expense` brown, `--stock` purple, `--warn`, `--danger`, `--ok`) on tiles, type chips, report figures and the mic states. Because everything is coloured, nothing stands out. → One accent; type shown by label plus a small dot; colour only on the figure that matters (udhaar).
-- `--shadow` (two layers, up to 14px blur) on 9 surface types: tiles, cards, lists, bubbles, the dock buttons, inputs. → Hairline plus `0 1px 2px rgba(0,0,0,.05)`; a soft shadow only on the sheet.
-- Mic changes to four hues (green, red, amber, blue). → Ink when idle, khata red when listening, neutral when processing or speaking.
+## Checked and clean
 
-**Type**
-- 21 font sizes (11.5 to 34px, including 12.5, 13.5, 14.5). → 6 steps: 13, 15, 17, 20, 28, 40.
-- Weight 800 on 5 figures and 700 on 10 elements; 600 is used 17 times. → 400/500, with 600 only for the key figure.
-- 12–13px meta text for 45–65-year-old users. → Minimum 14px; body 17px.
+- SQL is parameterised everywhere.
+- Static serving blocks path traversal.
+- No CORS headers are sent.
+- The service worker skips `/api/*`.
+- Offline replay is idempotent.
+- With no keys, the app runs rules-only and the paid routes return 503.
+- Docker runs as a non-root user with a healthcheck.
+- No secrets in git history; `npm audit` reports 0 vulnerabilities.
+- Reduced motion is covered, and nav state uses `aria-current`.
+- Money is always a word plus a colour.
+- IST date maths and paise/rupee conversions are consistent.
 
-**Icons**
-- Emoji in the interface: `🎤 Voice`, `⌨ Typed`, `💵 Cash`, `📒 Udhaar`, `ℹ`, `⚠`, `➤`. → One line set, one size and stroke (22px / 1.75 for this audience).
-- Icon sizes 16 / 20 / 22 / 24 / 36. → 22 everywhere, 32 in the mic.
+## Not covered
 
-**Spacing**
-- Off-grid values: 14px ×33, 10px ×25, 6px ×26, 18px ×14, 22px ×9. → A 4px grid (12/16/20/24).
-- Radii: 3, 6, 8, 10, 12, 14, 16, 18, 22, 99, 999 and asymmetric chat bubbles. → Controls 10, cards 16, sheet 20, pills only for chips.
-
-**Copy**
-- A greeting card takes the prime spot on every visit. The brief asked for the greeting, so keep it as the *spoken* greeting and the first-run state only. The home title becomes the context: *"Aaj · 30 Nov"*.
-- Engineer copy in the dock: *"Live speech · browser engine · hi-IN"*. → Shopkeeper copy: *"Hindi mein boliye"*. Move engine details to Settings.
-- The **Demo** button sits in the primary dock of a production UI. → Show it only behind `?demo=1` or the Settings toggle.
-- English leaks in Hindi mode: `Sample`, `Demo`, `ID`, `OK`. → Translate them.
-
-**Components / layout**
-- The home 2×2 grid of four equal tiles plus a wide one, and the report's 8 equal cards, read as a template. → Home: **one hero figure** ("Galle mein aaj: ₹4,800" cash in hand, which is what a shopkeeper actually checks), then a single compact row of sale / udhaar / vasooli / kharcha. Report: one main figure, a ledger-style list and one chart.
-- Quick-access tiles duplicate the tab bar (Khata, Stock, Report are in both). → Remove the tiles; keep "Entry jodein" as a secondary link.
-- **The mic only exists on Home.** On the Khata tab you cannot say "Ramesh ne 500 diye". → The mic becomes the centre of the tab bar on every tab.
-- Fixed chrome is about 200px of 812 (25%), so new cards appear *below* it and the screen scrolls away from the mic. → A proposal appears as a **bottom sheet anchored above the mic**, where the eyes already are. The home feed becomes "Aaj ki entries" (saved items only), not a growing chat log.
-- Chart: two coloured series side by side. → Sales in ink and spend as a muted outline; mono day labels; the accent only on today.
-
-**Motion**
-- A pulsing ring while listening is legitimate (it is live). Smooth `scrollIntoView` makes buttons move under the finger (I hit this in testing). → No auto-scroll once the sheet pattern is in place.
-
-**Template check:** swap "Munshi" for any fintech name and the screen still fits. **It fails.**
-
-### 4.2 Direction (proposed — needs your OK before I touch code)
-
-- **Product.** A voice khata that turns what a kirana owner says at the counter into a confirmed ledger entry, and answers from it.
-- **Character.** Steady, plain-spoken, ledger-exact.
-- **World.** The red-cloth khata bahi: ruled cream pages, a double red margin rule, a carbon-pencil ink figure, the galla (cash drawer). Warm-neutral surfaces from the *warm* ramp (`#f7f4ee` / `#fdfbf7`), ink text `#1f1b16`.
-- **Moments.** (1) **The entry slip:** the confirmation sheet drawn as a khata line, with the amount in large ink figures and the balance change written as a ledger line `₹0 → ₹500`. (2) **Galle mein aaj**, the one big number on home.
-- **Signature.** The **double red margin rule** (khata red `#9e2b25`) on the left edge of entry slips and ledger rows, and nowhere else. Khata red is also the single accent: primary action fill, udhaar figures, the listening mic.
-
-Type: keep **Mukta** (it has real Devanagari and Latin and suits the character). Weights 400/500/600, sizes 13 / 15 / 17 / 20 / 28 / 40, tabular figures.
-
----
-
-## 5. Prioritised plan
-
-| Priority | Item | Effort |
-|---|---|---|
-| **P0** | Fix the critical parser bugs now (direction words `kam kar do`, `aa gaya`, `ko … de diya`; the `galla` normaliser bug; `kal dengi` read as the future) and add these 22 phrases to the tests | 1–2 h |
-| **P0** | Spoken read-back of every proposal | 30 min |
-| **P0** | Mic on every tab; proposal as a bottom sheet above the mic | 2 h |
-| **P1** | LLM-first extraction with Haiku 5.5, tool use, grounding verifier and rules cross-check (A1–A5, A8) | 1 day |
-| **P1** | Read-only query tools so any question shape works (A1) | ½ day |
-| **P1** | Visual pass per the direction above (nine unslop passes) | ½–1 day |
-| **P1** | Eval set from real shop audio plus a "confidently-wrong" metric (A9) | ongoing |
-| **P2** | Sarvam streaming STT, name biasing (A6), item-level sales (A10), offline queue | later |
-
----
-
-*Design method: unslop by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0.*
+- The live Render URL and its proxy behaviour.
+- End-to-end runs on a real Android phone.
+- A profiler trace.
+- No ESLint config exists, so `react-hooks` rules are not enforced.

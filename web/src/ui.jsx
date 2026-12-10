@@ -4,8 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { ArrowLeft, X, Check, Money, Scan, Handshake, ArrowDownLeft, Receipt, Package, ArrowCounterClockwise, Minus, Plus } from '@phosphor-icons/react';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
-const rupees = (paise) => Math.round(Math.abs(paise || 0) / 100);
-export const digits = (paise) => rupees(paise).toLocaleString('en-IN');
+// Whole rupees print as "1,250"; anything with paise keeps them ("10.50"), so a 30-paise
+// drawer gap never reads as "Short by ₹0".
+export const digits = (paise) => {
+  const p = Math.round(Math.abs(paise || 0));
+  return p % 100 ? (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (p / 100).toLocaleString('en-IN');
+};
 export const R = (paise) => '₹' + digits(paise);
 
 // ---------------------------------------------------------------- money meaning
@@ -62,7 +66,7 @@ export function Rows({ children, className }) {
 export function CircleButton({ label, onClick, children, className, dark = false, ...rest }) {
   return (
     <button type="button" aria-label={label} onClick={onClick} {...rest}
-      className={cx('grid size-11 shrink-0 place-items-center rounded-full border-0 text-[19px] shadow-card', dark ? 'bg-white/10 text-white shadow-none' : 'bg-white text-ink', className)}>
+      className={cx('grid size-11 shrink-0 place-items-center rounded-full border-0 text-[1.1875rem] shadow-card', dark ? 'bg-white/10 text-white shadow-none' : 'bg-white text-ink', className)}>
       {children}
     </button>
   );
@@ -72,7 +76,7 @@ export function TopBar({ title, onBack, back = 'Back', close = false, right }) {
   return (
     <div className="flex items-center gap-3 px-5 pt-1">
       <CircleButton label={back} onClick={onBack}>{close ? <X weight="bold" /> : <ArrowLeft weight="bold" />}</CircleButton>
-      <h1 className="m-0 min-w-0 flex-1 truncate text-[17px] font-bold">{title}</h1>
+      <h1 className="m-0 min-w-0 flex-1 truncate text-[1.0625rem] font-bold">{title}</h1>
       {right}
     </div>
   );
@@ -80,20 +84,20 @@ export function TopBar({ title, onBack, back = 'Back', close = false, right }) {
 export function PageTitle({ children, right }) {
   return (
     <div className="flex items-center justify-between gap-3 px-[22px] pt-2.5">
-      <h1 className="m-0 text-[32px] leading-[1.1] font-extrabold tracking-[-.035em]">{children}</h1>
+      <h1 className="m-0 text-[2rem] leading-[1.1] font-extrabold tracking-[-.035em]">{children}</h1>
       {right}
     </div>
   );
 }
 export function SectionLabel({ children, className }) {
-  return <h2 className={cx('m-0 px-6 pt-[18px] pb-1.5 text-[13px] font-bold tracking-[.06em] text-sub uppercase', className)}>{children}</h2>;
+  return <h2 className={cx('m-0 px-6 pt-[18px] pb-1.5 text-[0.8125rem] font-bold tracking-[.06em] text-sub uppercase', className)}>{children}</h2>;
 }
 /** A big rupee figure: small lime ₹, large digits. */
 export function BigMoney({ paise, size = 58, symbolColor = 'var(--color-lime)', className, children }) {
   return (
     <div className={cx('num flex items-start gap-1', className)}>
-      <span className="font-bold" style={{ fontSize: size * 0.48, color: symbolColor, marginTop: size * 0.16 }}>₹</span>
-      <span className="font-extrabold tracking-[-.045em]" style={{ fontSize: size, lineHeight: 1.1 }}>{children ?? digits(paise)}</span>
+      <span className="font-bold" style={{ fontSize: `${(size * 0.48) / 16}rem`, color: symbolColor, marginTop: `${(size * 0.16) / 16}rem` }}>₹</span>
+      <span className="font-extrabold tracking-[-.045em]" style={{ fontSize: `${size / 16}rem`, lineHeight: 1.1 }}>{children ?? digits(paise)}</span>
     </div>
   );
 }
@@ -103,7 +107,7 @@ export function PrimaryButton({ children, className, tone = 'forest', ...rest })
   const t = { forest: 'bg-forest text-lime', lime: 'bg-lime text-forest', white: 'bg-white text-ink shadow-card', ink: 'bg-ink text-white', danger: 'bg-udh-tint text-udh-ink', soft: 'bg-cash-tint text-cash-ink' }[tone];
   return (
     <button type="button" {...rest}
-      className={cx('press flex h-[58px] items-center justify-center gap-2 rounded-full border-0 px-5 text-[17px] font-bold disabled:bg-[#D9DCD3] disabled:text-[#5E675B] disabled:shadow-none', t, className)}>
+      className={cx('press flex h-[58px] items-center justify-center gap-2 rounded-full border-0 px-5 text-[1.0625rem] font-bold disabled:bg-[#D9DCD3] disabled:text-[#5E675B] disabled:shadow-none', t, className)}>
       {children}
     </button>
   );
@@ -111,7 +115,7 @@ export function PrimaryButton({ children, className, tone = 'forest', ...rest })
 export function Pill({ on = false, children, className, dot, ...rest }) {
   return (
     <button type="button" aria-pressed={on} {...rest}
-      className={cx('flex h-10 items-center gap-1.5 rounded-full border-0 px-4 text-[15px] font-semibold transition-colors', on ? 'bg-ink text-white' : 'bg-white text-ink shadow-card', className)}>
+      className={cx('flex h-10 items-center gap-1.5 rounded-full border-0 px-4 text-[0.9375rem] font-semibold transition-colors', on ? 'bg-ink text-white' : 'bg-white text-ink shadow-card', className)}>
       {dot && <span className="size-2 rounded-full" style={{ background: dot }} />}
       {children}
     </button>
@@ -128,7 +132,7 @@ export function Segmented({ value, onChange, options, label, className }) {
         style={{ width: `calc((100% - 8px) / ${n})`, transform: `translateX(${i * 100}%)` }} />
       {options.map(([v, l]) => (
         <button key={v} type="button" role="radio" aria-checked={v === value} onClick={() => onChange(v)}
-          className={cx('relative border-0 bg-transparent text-[15px] font-bold', v === value ? 'text-ink' : 'text-sub')}>{l}</button>
+          className={cx('relative border-0 bg-transparent text-[0.9375rem] font-bold', v === value ? 'text-ink' : 'text-sub')}>{l}</button>
       ))}
     </div>
   );
@@ -137,9 +141,9 @@ export function Segmented({ value, onChange, options, label, className }) {
 export function Stepper({ value, onDec, onInc, labelDec = 'Less', labelInc = 'More', minW = 56 }) {
   return (
     <div className="flex h-[46px] items-center gap-0.5 rounded-full bg-paper px-[3px]">
-      <button type="button" aria-label={labelDec} onClick={onDec} className="grid size-10 place-items-center rounded-full border-0 bg-white text-[15px]"><Minus weight="bold" /></button>
-      <span className="num text-center text-[15px] font-bold" style={{ minWidth: minW }}>{value}</span>
-      <button type="button" aria-label={labelInc} onClick={onInc} className="grid size-10 place-items-center rounded-full border-0 bg-forest text-[15px] text-white"><Plus weight="bold" /></button>
+      <button type="button" aria-label={labelDec} onClick={onDec} className="grid size-10 place-items-center rounded-full border-0 bg-white text-[0.9375rem]"><Minus weight="bold" /></button>
+      <span className="num text-center text-[0.9375rem] font-bold" style={{ minWidth: minW }}>{value}</span>
+      <button type="button" aria-label={labelInc} onClick={onInc} className="grid size-10 place-items-center rounded-full border-0 bg-forest text-[0.9375rem] text-white"><Plus weight="bold" /></button>
     </div>
   );
 }
@@ -170,7 +174,7 @@ export function Avatar({ name, size = 44, dot, className }) {
 export function Plate({ k, size = 42, radius = 15 }) {
   const m = KIND[k] || KIND.rev;
   const I = m.Icon;
-  return <span className="grid shrink-0 place-items-center text-[18px]" style={{ width: size, height: size, borderRadius: radius, background: m.tint, color: m.fg }} aria-hidden="true"><I weight="duotone" /></span>;
+  return <span className="grid shrink-0 place-items-center text-[1.125rem]" style={{ width: size, height: size, borderRadius: radius, background: m.tint, color: m.fg }} aria-hidden="true"><I weight="duotone" /></span>;
 }
 
 // ---------------------------------------------------------------- sheet
@@ -216,11 +220,11 @@ export function Toaster({ children, labels = { undo: 'Undo', edit: 'Edit' } }) {
       {children}
       <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] z-50 mx-auto max-w-[480px] px-4">
         {t && (
-          <div key={t.id} className="pointer-events-auto flex min-h-[52px] animate-in items-center gap-2.5 rounded-[26px] bg-ink py-1.5 pr-1.5 pl-3.5 text-[15px] font-semibold text-white shadow-toast">
-            <span className={cx('grid size-[26px] shrink-0 place-items-center rounded-full text-[14px]', t.error ? 'bg-udh text-white' : 'bg-lime text-forest')}>{t.error ? '!' : <Check weight="bold" />}</span>
-            <span className="min-w-0 flex-1 py-1 leading-tight">{t.text}{t.sub && <span className="block text-[13px] font-medium text-white/70">{t.sub}</span>}</span>
-            {t.edit && <button type="button" onClick={() => act(t.edit)} className="h-[42px] shrink-0 rounded-full border-0 bg-white/10 px-3.5 text-[15px] font-bold text-white">{labels.edit}</button>}
-            {t.undo && <button type="button" onClick={() => act(t.undo)} className="h-[42px] shrink-0 rounded-full border-0 bg-lime px-[18px] text-[15px] font-bold text-forest">{labels.undo}</button>}
+          <div key={t.id} className="pointer-events-auto flex min-h-[52px] animate-in items-center gap-2.5 rounded-[26px] bg-ink py-1.5 pr-1.5 pl-3.5 text-[0.9375rem] font-semibold text-white shadow-toast">
+            <span className={cx('grid size-[26px] shrink-0 place-items-center rounded-full text-[0.875rem]', t.error ? 'bg-udh text-white' : 'bg-lime text-forest')}>{t.error ? '!' : <Check weight="bold" />}</span>
+            <span className="min-w-0 flex-1 py-1 leading-tight">{t.text}{t.sub && <span className="block text-[0.8125rem] font-medium text-white/70">{t.sub}</span>}</span>
+            {t.edit && <button type="button" onClick={() => act(t.edit)} className="h-[42px] shrink-0 rounded-full border-0 bg-white/10 px-3.5 text-[0.9375rem] font-bold text-white">{labels.edit}</button>}
+            {t.undo && <button type="button" onClick={() => act(t.undo)} className="h-[42px] shrink-0 rounded-full border-0 bg-lime px-[18px] text-[0.9375rem] font-bold text-forest">{labels.undo}</button>}
           </div>
         )}
       </div>
@@ -288,7 +292,7 @@ export function Field({ icon, className, inputRef, ...rest }) {
   return (
     <label className={cx('mx-4 flex h-[50px] items-center gap-2.5 rounded-full bg-white px-[18px] text-sub shadow-card focus-within:outline-3 focus-within:outline-cash', className)}>
       {icon}
-      <input ref={inputRef} className="min-w-0 flex-1 border-0 bg-transparent text-[16px] text-ink outline-none placeholder:text-sub" {...rest} />
+      <input ref={inputRef} className="min-w-0 flex-1 border-0 bg-transparent text-[1rem] text-ink outline-none placeholder:text-sub" {...rest} />
     </label>
   );
 }
@@ -296,9 +300,9 @@ export function Field({ icon, className, inputRef, ...rest }) {
 export function Empty({ icon, title, sub, children }) {
   return (
     <div className="flex flex-col items-center gap-2 px-8 py-12 text-center text-sub">
-      <span className="text-[40px] text-forest">{icon}</span>
-      <span className="text-[17px] font-bold text-ink">{title}</span>
-      {sub && <span className="text-[15px] text-pretty">{sub}</span>}
+      <span className="text-[2.5rem] text-forest">{icon}</span>
+      <span className="text-[1.0625rem] font-bold text-ink">{title}</span>
+      {sub && <span className="text-[0.9375rem] text-pretty">{sub}</span>}
       {children}
     </div>
   );

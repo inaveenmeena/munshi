@@ -107,6 +107,7 @@ function listenSarvam(lang, cb) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.error?.message || 'Speech service error');
         if (!data.transcript?.trim()) throw new Error('Kuch sunai nahi diya — dobara boliye.');
+        if (aborted) { cb.onEnd(); return; } // closed while the words were being read
         cb.onFinal({ text: data.transcript.trim(), language: data.language, english: data.english, engine: 'sarvam', provider: data.provider });
       } catch (e) {
         cb.onError(e.message);

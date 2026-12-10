@@ -24,3 +24,7 @@ services:
         value: "false"
       - key: MUNSHI_RATE_LIMIT_PER_MIN
         value: "30"
+      - key: MUNSHI_DAILY_PAID_CALLS
+        value: "1500"
+      - key: MUNSHI_TRUSTED_PROXIES  # Render's proxy appends the real client address
+        value: "1"

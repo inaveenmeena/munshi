@@ -110,6 +110,8 @@ Every variable is optional (see `.env.example`). Keys stay on the server; the br
 | `MUNSHI_SEED_SAMPLE` | `true` | Seed labelled sample data on first start |
 | `MUNSHI_ALLOW_RESET` | `true` | "Reset demo data" in Settings. Set `false` on a public link |
 | `MUNSHI_RATE_LIMIT_PER_MIN` | `30` | Per-visitor limit on paid routes (Claude, Sarvam) |
+| `MUNSHI_DAILY_PAID_CALLS` | `3000` | Whole-server daily cap on paid routes; after it, typing still works |
+| `MUNSHI_TRUSTED_PROXIES` | `0` | Reverse proxies in front (Render: `1`), so the per-visitor limit reads the real address from `X-Forwarded-For` |
 
 ---
 

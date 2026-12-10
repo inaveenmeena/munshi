@@ -15,18 +15,18 @@ export function Sheets({ app, sheet }) {
 
 const Title = ({ children, sub }) => (
   <div className="flex flex-col gap-0.5">
-    <h2 className="m-0 text-[20px] font-extrabold tracking-[-.02em]">{children}</h2>
-    {sub && <span className="text-[14px] text-sub">{sub}</span>}
+    <h2 className="m-0 text-[1.25rem] font-extrabold tracking-[-.02em]">{children}</h2>
+    {sub && <span className="text-[0.875rem] text-sub">{sub}</span>}
   </div>
 );
-const Label = ({ children, htmlFor }) => <label htmlFor={htmlFor} className="text-[14px] font-semibold">{children}</label>;
-const inputCls = 'h-[52px] w-full rounded-full border-0 bg-paper px-[18px] text-[16px] outline-none focus-visible:outline-3 focus-visible:outline-cash';
+const Label = ({ children, htmlFor }) => <label htmlFor={htmlFor} className="text-[0.875rem] font-semibold">{children}</label>;
+const inputCls = 'h-[52px] w-full rounded-full border-0 bg-paper px-[18px] text-[1rem] outline-none focus-visible:outline-3 focus-visible:outline-cash';
 function Chips({ value, onChange, options, label }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">
       {options.map(([v, l]) => (
         <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
-          className={cx('h-11 rounded-full border-0 px-4 text-[15px] font-semibold transition-colors', value === v ? 'bg-ink text-white' : 'bg-paper text-ink')}>{l}</button>
+          className={cx('h-11 rounded-full border-0 px-4 text-[0.9375rem] font-semibold transition-colors', value === v ? 'bg-ink text-white' : 'bg-paper text-ink')}>{l}</button>
       ))}
     </div>
   );
@@ -35,8 +35,8 @@ function Chips({ value, onChange, options, label }) {
 function AmountLine({ value, label }) {
   return (
     <div className="flex items-baseline gap-1 border-b-2 border-forest pb-1.5" aria-label={label} aria-live="polite">
-      <span className="text-[26px] font-bold text-sub">₹</span>
-      <span className="num text-[44px] font-extrabold tracking-[-.04em]">{Number(value || 0).toLocaleString('en-IN')}</span>
+      <span className="text-[1.625rem] font-bold text-sub">₹</span>
+      <span className="num text-[2.75rem] font-extrabold tracking-[-.04em]">{Number(value || 0).toLocaleString('en-IN')}</span>
     </div>
   );
 }
@@ -47,7 +47,7 @@ function Keypad({ value, onChange, label }) {
     <div role="group" aria-label={label} className="grid grid-cols-3 gap-2">
       {KEYS.map((k) => (
         <button key={k} type="button" aria-label={k === 'del' ? 'Delete' : k} onClick={() => onChange(k === 'del' ? value.slice(0, -1) : value.length < 7 ? (value + k).replace(/^0+/, '') : value)}
-          className="press grid h-14 place-items-center rounded-[18px] border-0 bg-paper text-[24px] font-bold">
+          className="press grid h-14 place-items-center rounded-[18px] border-0 bg-paper text-[1.5rem] font-bold">
           {k === 'del' ? <Backspace weight="bold" /> : k}
         </button>
       ))}
@@ -64,19 +64,19 @@ function CustomerList({ app, value, onPick, limit = 6 }) {
     <div className="flex flex-col gap-2">
       <label className="flex h-[50px] items-center gap-2.5 rounded-full bg-paper px-[18px] text-sub focus-within:outline-3 focus-within:outline-cash">
         <MagnifyingGlass weight="bold" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L({ en: 'Say or type a name', hi: 'नाम लिखें', hinglish: 'Naam likhein' })} aria-label={L({ en: 'Customer name', hi: 'ग्राहक का नाम', hinglish: 'Grahak ka naam' })} className="min-w-0 flex-1 border-0 bg-transparent text-[16px] text-ink outline-none" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L({ en: 'Say or type a name', hi: 'नाम लिखें', hinglish: 'Naam likhein' })} aria-label={L({ en: 'Customer name', hi: 'ग्राहक का नाम', hinglish: 'Grahak ka naam' })} className="min-w-0 flex-1 border-0 bg-transparent text-[1rem] text-ink outline-none" />
       </label>
       <div className="[&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-line">
         {list.map((c) => (
           <button key={c.id} type="button" aria-pressed={value === c.id} onClick={() => onPick(c)} className={cx('flex w-full items-center gap-3 border-0 bg-transparent py-2.5 text-left', value === c.id && 'rounded-[16px] bg-lime-soft px-2')}>
             <Avatar name={c.name} size={40} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="truncate text-[16px] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[13px] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
+            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="truncate text-[1rem] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[0.8125rem] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
             {value === c.id ? <Check weight="bold" className="text-cash-ink" /> : <CaretRight weight="bold" className="text-faint" />}
           </button>
         ))}
         {ql.length > 1 && !exact && (
-          <button type="button" onClick={() => onPick({ name: q.trim() })} className="flex w-full items-center gap-3 border-0 bg-transparent py-3 text-left text-[16px] font-semibold">
-            <span className="grid size-10 place-items-center rounded-full bg-paper text-[18px]"><UserPlus weight="duotone" /></span>{L({ en: 'New customer', hi: 'नया ग्राहक', hinglish: 'Naya grahak' })}: {q.trim()}
+          <button type="button" onClick={() => onPick({ name: q.trim() })} className="flex w-full items-center gap-3 border-0 bg-transparent py-3 text-left text-[1rem] font-semibold">
+            <span className="grid size-10 place-items-center rounded-full bg-paper text-[1.125rem]"><UserPlus weight="duotone" /></span>{L({ en: 'New customer', hi: 'नया ग्राहक', hinglish: 'Naya grahak' })}: {q.trim()}
           </button>
         )}
       </div>
@@ -105,9 +105,10 @@ function TouchSheet({ app, payload = {}, close }) {
     if (who?.id) body.customer_id = who.id; else if (who?.name) body.new_customer_name = who.name;
     if (type === 'expense') body.category = cat;
     try {
-      const res = await api('/api/transactions', { method: 'POST', body });
-      close(); app.announce(res); await app.refresh();
-    } catch (e) { app.showToast(e.network ? t('offlineBanner') : e.message, true); setBusy(false); }
+      const res = await app.post('/api/transactions', body);
+      close();
+      if (res) { app.announce(res); await app.refresh(); }
+    } catch (e) { app.showToast(e.message, true); setBusy(false); }
   }
   const kinds = [['sale', L({ en: 'Sale', hi: 'बिक्री', hinglish: 'Sale' })], ['collection', L(KIND.got.l)], ['expense', L(KIND.exp.l)], ['stock_purchase', L(KIND.stock.l)]];
   if (step === 'customer') {
@@ -115,7 +116,7 @@ function TouchSheet({ app, payload = {}, close }) {
     return (
       <Sheet onClose={close} label={L({ en: 'Whose khata?', hi: 'किसका खाता?', hinglish: 'Kiska khata?' })}>
         <div className="flex items-center gap-2">
-          <button type="button" aria-label={t('close')} onClick={() => setStep('amount')} className="grid size-11 place-items-center rounded-full border-0 bg-paper text-[18px]"><CaretLeft weight="bold" /></button>
+          <button type="button" aria-label={t('close')} onClick={() => setStep('amount')} className="grid size-11 place-items-center rounded-full border-0 bg-paper text-[1.125rem]"><CaretLeft weight="bold" /></button>
           <Title sub={`${type === 'collection' ? L(KIND.got.l) : L(PM.udhaar.l)} · ${inrR(Number(amt))}`}>{L({ en: 'Whose khata?', hi: 'किसका खाता?', hinglish: 'Kiska khata?' })}</Title>
         </div>
         <CustomerList app={app} value={cust?.id} onPick={(c) => { setCust(c); submit(type, type === 'collection' ? 'cash' : 'credit', c); }} />
@@ -125,12 +126,12 @@ function TouchSheet({ app, payload = {}, close }) {
   return (
     <Sheet onClose={close} label={L({ en: 'New entry', hi: 'नई एंट्री', hinglish: 'Nayi entry' })}>
       <Chips value={kind} onChange={setKind} options={kinds} label={L({ en: 'What happened', hi: 'क्या हुआ', hinglish: 'Kya hua' })} />
-      {cust && <span className="flex items-center gap-2 text-[15px] font-semibold"><Avatar name={cust.name} size={28} />{cust.name}</span>}
+      {cust && <span className="flex items-center gap-2 text-[0.9375rem] font-semibold"><Avatar name={cust.name} size={28} />{cust.name}</span>}
       <AmountLine value={amt} label={t('amount')} />
       <Keypad value={amt} onChange={setAmt} label={t('amount')} />
       {kind === 'sale' ? (
         <>
-          <span className="text-[14px] font-semibold">{L({ en: 'How did they pay?', hi: 'पैसे कैसे दिए?', hinglish: 'Paise kaise diye?' })}</span>
+          <span className="text-[0.875rem] font-semibold">{L({ en: 'How did they pay?', hi: 'पैसे कैसे दिए?', hinglish: 'Paise kaise diye?' })}</span>
           <div className={cx('grid grid-cols-3 gap-2 transition-opacity', !ok && 'opacity-40')}>
             <PayButton k="cash" app={app} onClick={() => submit('cash_sale', 'cash')} />
             <PayButton k="upi" app={app} onClick={() => submit('cash_sale', 'upi')} />
@@ -175,15 +176,19 @@ function EntryForm({ app, payload = {}, close }) {
     setBusy(true); setErr('');
     try {
       // Editing a saved entry is a correction: the original is reversed and kept, the new one is linked to it.
+      // The amount goes in only if it was changed: sending it clears the bill's per-item prices.
+      const changes = { type, business_date: body.business_date, category: body.category, payment_mode: body.payment_mode, supplier: body.supplier, customer_id: body.customer_id, new_customer_name: body.new_customer_name };
+      if (Number(amount) !== Number(payload.amount)) changes.amount = body.amount;
       const res = payload.corrects
-        ? await api(`/api/transactions/${payload.corrects}/correct`, { method: 'POST', body: { request_id: req, reason: 'Edited', changes: { type, amount: body.amount, business_date: body.business_date, category: body.category, payment_mode: body.payment_mode, supplier: body.supplier, customer_id: body.customer_id, new_customer_name: body.new_customer_name } } })
-        : await api('/api/transactions', { method: 'POST', body });
+        ? await app.post(`/api/transactions/${payload.corrects}/correct`, { request_id: req, reason: 'Edited', changes })
+        : await app.post('/api/transactions', body);
       if (payload.replaces) { payload.replaces.state = 'cancelled'; app.bump(); }
-      app.ctx.saved.push({ ...res.transaction, customer_name: res.customer?.name });
       close();
+      if (!res) return; // offline: kept on this phone, sent later
+      app.ctx.saved.push(Object.assign(res.transaction, { customer_name: res.customer?.name }));
       app.announce(res);
       await app.refresh();
-    } catch (e2) { setErr(e2.network ? t('offlineBanner') : e2.message); setBusy(false); }
+    } catch (e2) { setErr(e2.message); setBusy(false); }
   }
   const title = payload.corrects ? t('edit') : type === 'stock_purchase' ? L({ en: 'Stock purchase', hi: 'माल ख़रीद', hinglish: 'Maal kharid' }) : L({ en: 'Add entry', hi: 'एंट्री लिखें', hinglish: 'Entry likhein' });
   return (
@@ -191,9 +196,9 @@ function EntryForm({ app, payload = {}, close }) {
       <Title sub={payload.corrects ? L({ en: 'The original stays in the record', hi: 'मूल एंट्री रिकॉर्ड में रहेगी', hinglish: 'Original entry record mein rahegi' }) : null}>{title}</Title>
       <Chips value={type} onChange={setType} label={L({ en: 'What happened', hi: 'क्या हुआ', hinglish: 'Kya hua' })} options={FORM_TYPES.map((ty) => [ty, ty === 'cash_sale' ? L({ en: 'Sale', hi: 'बिक्री', hinglish: 'Sale' }) : ty === 'credit_sale' ? L(PM.udhaar.l) : L(KIND[kindOf({ type: ty })].l)])} />
       <label className="flex items-baseline gap-1 border-b-2 border-forest pb-1.5 focus-within:border-cash">
-        <span className="text-[26px] font-bold text-sub">₹</span>
+        <span className="text-[1.625rem] font-bold text-sub">₹</span>
         <input autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" aria-label={t('amount')} placeholder="0" onKeyDown={(e) => e.key === 'Enter' && submit()}
-          className="num min-w-0 flex-1 border-0 bg-transparent text-[44px] font-extrabold tracking-[-.04em] outline-none" />
+          className="num min-w-0 flex-1 border-0 bg-transparent text-[2.75rem] font-extrabold tracking-[-.04em] outline-none" />
       </label>
       {(type === 'cash_sale' || type === 'stock_purchase' || type === 'expense') && (
         <div className="flex flex-col gap-2"><Label>{L({ en: 'Paid by', hi: 'भुगतान', hinglish: 'Payment' })}</Label>
@@ -213,7 +218,7 @@ function EntryForm({ app, payload = {}, close }) {
       {type === 'expense' && <div className="flex flex-col gap-2"><Label>{t('category')}</Label><Chips value={category} onChange={setCategory} label={t('category')} options={Object.keys(CATEGORY).filter((k) => k !== 'stock').map((k) => [k, L(CATEGORY[k])])} /></div>}
       {type === 'stock_purchase' && <div className="flex flex-col gap-2"><Label htmlFor="ef-sup">{t('supplier')}</Label><input id="ef-sup" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Sharma Traders" className={inputCls} /></div>}
       <div className="flex flex-col gap-2"><Label htmlFor="ef-date">{t('date')}</Label><input id="ef-date" type="date" max={istToday()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
-      {err && <p role="alert" className="m-0 rounded-[18px] bg-udh-tint px-4 py-3 text-[14px] font-semibold text-udh-deep">{err}</p>}
+      {err && <p role="alert" className="m-0 rounded-[18px] bg-udh-tint px-4 py-3 text-[0.875rem] font-semibold text-udh-deep">{err}</p>}
       <PrimaryButton disabled={!valid || busy} onClick={submit}><Check weight="bold" />{t('save')}</PrimaryButton>
     </Sheet>
   );
@@ -263,52 +268,52 @@ function TxnSheet({ app, payload: x, close }) {
     <Sheet onClose={close} label={L(m.l)}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 flex-col leading-snug">
-          <span className="text-[14px] font-semibold text-sub">{when}{x.bill_no != null ? ` · ${billNo(x.bill_no)}` : ''}</span>
-          <span className="text-[14px] text-sub">{[x.customer_name || x.supplier, by].filter(Boolean).join(' · ') || L(m.l)}</span>
+          <span className="text-[0.875rem] font-semibold text-sub">{when}{x.bill_no != null ? ` · ${billNo(x.bill_no)}` : ''}</span>
+          <span className="text-[0.875rem] text-sub">{[x.customer_name || x.supplier, by].filter(Boolean).join(' · ') || L(m.l)}</span>
         </div>
-        <span className={cx('num shrink-0 text-[34px] leading-none font-extrabold tracking-[-.04em]', k === 'rev' && 'line-through')} style={{ color: m.amt }}>{R(x.amount_paise)}</span>
+        <span className={cx('num shrink-0 text-[2.125rem] leading-none font-extrabold tracking-[-.04em]', k === 'rev' && 'line-through')} style={{ color: m.amt }}>{R(x.amount_paise)}</span>
       </div>
       {lines.length > 0 && (
         <div className="rounded-[20px] bg-chip px-3.5 py-1 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-line-2">
           {lines.map((i, n) => {
             const a = i.amount_paise ?? (i.amount != null ? Math.round(i.amount * 100) : null);
-            return <div key={n} className="flex justify-between py-2.5 text-[15px]"><span className="font-semibold">{(i.name || '').split(' (')[0]}{i.quantity != null && <span className="font-medium text-sub"> · {+Number(i.quantity).toFixed(2)} {i.unit || ''}</span>}</span><span className="num font-bold">{a != null ? inr(a) : '—'}</span></div>;
+            return <div key={n} className="flex justify-between py-2.5 text-[0.9375rem]"><span className="font-semibold">{(i.name || '').split(' (')[0]}{i.quantity != null && <span className="font-medium text-sub"> · {+Number(i.quantity).toFixed(2)} {i.unit || ''}</span>}</span><span className="num font-bold">{a != null ? inr(a) : '—'}</span></div>;
           })}
         </div>
       )}
       {pay ? (
         <>
-          <span className="text-[14px] font-semibold">{L({ en: 'Paid by', hi: 'भुगतान', hinglish: 'Payment' })}</span>
+          <span className="text-[0.875rem] font-semibold">{L({ en: 'Paid by', hi: 'भुगतान', hinglish: 'Payment' })}</span>
           <div className="grid grid-cols-3 gap-2">
             {['cash', 'upi', 'udhaar'].map((p) => {
               const pm = PM[p]; const on = pay === p;
               return (
                 <button key={p} type="button" aria-pressed={on} onClick={() => setMode(p)} disabled={!canChange}
-                  className="flex h-[52px] items-center justify-center gap-1.5 rounded-full border-0 text-[15px] font-bold" style={{ background: pm.tint, color: pm.fg, boxShadow: on ? `inset 0 0 0 2px ${pm.bg}` : 'none' }}>
+                  className="flex h-[52px] items-center justify-center gap-1.5 rounded-full border-0 text-[0.9375rem] font-bold" style={{ background: pm.tint, color: pm.fg, boxShadow: on ? `inset 0 0 0 2px ${pm.bg}` : 'none' }}>
                   <pm.Icon weight="duotone" />{L(pm.l)}
                 </button>
               );
             })}
           </div>
-          <span className="-mt-1.5 text-[13px] text-sub">{!canChange ? L(KIND.rev.l) : pay === 'udhaar' ? L({ en: `On ${x.customer_name}'s khata`, hi: `${x.customer_name} के खाते में`, hinglish: `${x.customer_name} ke khate mein` }) : L({ en: 'Wrong mode? Tap the right one.', hi: 'गलत? सही वाला दबाइए।', hinglish: 'Galat? Sahi wala dabaiye.' })}</span>
+          <span className="-mt-1.5 text-[0.8125rem] text-sub">{!canChange ? L(KIND.rev.l) : pay === 'udhaar' ? L({ en: `On ${x.customer_name}'s khata`, hi: `${x.customer_name} के खाते में`, hinglish: `${x.customer_name} ke khate mein` }) : L({ en: 'Wrong mode? Tap the right one.', hi: 'गलत? सही वाला दबाइए।', hinglish: 'Galat? Sahi wala dabaiye.' })}</span>
         </>
-      ) : x.type === 'expense' ? <span className="text-[15px] font-semibold">{L(CATEGORY[x.category] || CATEGORY.other)}</span> : null}
+      ) : x.type === 'expense' ? <span className="text-[0.9375rem] font-semibold">{L(CATEGORY[x.category] || CATEGORY.other)}</span> : null}
       {x.transcript && (
         <div className="flex items-start gap-2.5 rounded-[20px] bg-chip px-3.5 py-3">
           <Microphone weight="duotone" className="mt-0.5 shrink-0 text-forest" />
-          <span className="flex-1 text-[15px] italic">“{x.transcript}”</span>
+          <span className="flex-1 text-[0.9375rem] italic">“{x.transcript}”</span>
           <button type="button" aria-label={t('hearIt')} onClick={() => app.speak({ en: x.transcript, hi: x.transcript, hinglish: x.transcript, ta: x.transcript }, { force: true })} className="grid size-9 place-items-center rounded-full border-0 bg-white"><SpeakerHigh weight="duotone" /></button>
         </div>
       )}
       <div className="flex gap-2">
-        <button type="button" onClick={() => app.share(shareText)} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[15px] font-bold"><ShareNetwork weight="duotone" />{t('share')}</button>
-        {canChange && <button type="button" onClick={() => { close(); app.openSheet('entry', { type: x.type, mode: x.payment_mode, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, supplier: x.supplier, date: x.business_date, corrects: x.id }); }} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[15px] font-bold"><PencilSimple weight="bold" />{t('edit')}</button>}
+        <button type="button" onClick={() => app.share(shareText)} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[0.9375rem] font-bold"><ShareNetwork weight="duotone" />{t('share')}</button>
+        {canChange && <button type="button" onClick={() => { close(); app.openSheet('entry', { type: x.type, mode: x.payment_mode, amount: x.amount_paise / 100, customerId: x.customer_id || '', category: x.category, supplier: x.supplier, date: x.business_date, corrects: x.id }); }} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[0.9375rem] font-bold"><PencilSimple weight="bold" />{t('edit')}</button>}
       </div>
       <div className={cx('grid gap-2.5', canChange ? 'grid-cols-[1fr_1.3fr]' : 'grid-cols-1')}>
-        {canChange && <PrimaryButton tone="danger" className="h-14 text-[16px]" disabled={busy} onClick={reverse}><Trash weight="duotone" />{L({ en: 'Delete', hi: 'हटाएँ', hinglish: 'Hatayein' })}</PrimaryButton>}
-        <PrimaryButton className="h-14 text-[16px]" onClick={close}>{t('done')}</PrimaryButton>
+        {canChange && <PrimaryButton tone="danger" className="h-14 text-[1rem]" disabled={busy} onClick={reverse}><Trash weight="duotone" />{L({ en: 'Delete', hi: 'हटाएँ', hinglish: 'Hatayein' })}</PrimaryButton>}
+        <PrimaryButton className="h-14 text-[1rem]" onClick={close}>{t('done')}</PrimaryButton>
       </div>
-      {canChange && <p className="m-0 text-center text-[12px] text-sub">{L({ en: 'Deleting keeps the original in the record and adds a reversal.', hi: 'हटाने पर मूल एंट्री रिकॉर्ड में रहती है।', hinglish: 'Hatane par original entry record mein rehti hai.' })}</p>}
+      {canChange && <p className="m-0 text-center text-[0.75rem] text-sub">{L({ en: 'Deleting keeps the original in the record and adds a reversal.', hi: 'हटाने पर मूल एंट्री रिकॉर्ड में रहती है।', hinglish: 'Hatane par original entry record mein rehti hai.' })}</p>}
     </Sheet>
   );
 }
@@ -317,19 +322,24 @@ function TxnSheet({ app, payload: x, close }) {
 function ProductSheet({ app, payload: id, close }) {
   const { t, L, data } = app;
   const p = data.products.find((x) => x.id === id);
-  const [kind, setKind] = useState('add');
-  const [q, setQ] = useState(1);
+  const [kind, setKindState] = useState('add');
+  const [q, setQState] = useState(1);
+  // Saving only a new "warn me below" value must not add stock: count nothing until the
+  // shopkeeper touches the stock controls.
+  const [touched, setTouched] = useState(false);
+  const setKind = (v) => { setTouched(true); setKindState(v); };
+  const setQ = (v) => { setTouched(true); setQState(v); };
   const [low, setLow] = useState(p ? String(p.low_threshold) : '');
   const [req] = useState(rid);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (p && kind === 'set') setQ(+Number(p.quantity).toFixed(2)); else setQ(1); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (p && kind === 'set') setQState(+Number(p.quantity).toFixed(2)); else setQState(1); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p) return null;
   const stepBy = p.quantity >= 50 ? 5 : 1;
   async function submit() {
     if (!(q >= 0) || busy) return;
     setBusy(true);
     try {
-      const r = await api('/api/stock', { method: 'POST', body: { request_id: req, product_id: p.id, kind, quantity: Number(q), low_threshold: low === '' ? undefined : Number(low) } });
+      const r = await api('/api/stock', { method: 'POST', body: { request_id: req, product_id: p.id, kind: touched ? kind : 'add', quantity: touched ? Number(q) : 0, low_threshold: low === '' ? undefined : Number(low) } });
       close(); app.showToast(L({ en: `${p.name.split(' (')[0]} is now ${+Number(r.product.quantity).toFixed(2)} ${p.unit}`, hi: `${p.name.split(' (')[0]} अब ${+Number(r.product.quantity).toFixed(2)} ${p.unit}`, hinglish: `${p.name.split(' (')[0]} ab ${+Number(r.product.quantity).toFixed(2)} ${p.unit}` })); await app.refresh();
     } catch (e2) { app.showToast(e2.message, true); setBusy(false); }
   }
@@ -339,15 +349,15 @@ function ProductSheet({ app, payload: id, close }) {
       <Segmented className="mx-0" value={kind} onChange={setKind} label={L({ en: 'Stock change', hi: 'माल बदलाव', hinglish: 'Stock badlav' })}
         options={[['add', L({ en: 'Arrived +', hi: 'माल आया +', hinglish: 'Maal aaya +' })], ['set', L({ en: 'Count =', hi: 'गिनती =', hinglish: 'Ginti =' })], ['remove', L({ en: 'Remove −', hi: 'घटाएँ −', hinglish: 'Ghatayein −' })]]} />
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[15px] font-semibold">{L({ en: 'Quantity', hi: 'मात्रा', hinglish: 'Matra' })}</span>
+        <span className="text-[0.9375rem] font-semibold">{L({ en: 'Quantity', hi: 'मात्रा', hinglish: 'Matra' })}</span>
         <Stepper value={`${q} ${p.unit}`} minW={84} onDec={() => setQ((v) => Math.max(0, +(v - stepBy).toFixed(2)))} onInc={() => setQ((v) => +(v + stepBy).toFixed(2))} />
       </div>
       <div className="flex items-center justify-between gap-3">
-        <label htmlFor="ps-low" className="text-[15px] font-semibold">{L({ en: 'Warn me when below', hi: 'इससे कम हो तो बताएँ', hinglish: 'Isse kam ho to batayein' })}</label>
-        <input id="ps-low" value={low} onChange={(e) => setLow(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" className="num h-12 w-28 rounded-full border-0 bg-paper px-4 text-right text-[16px] font-bold outline-none focus-visible:outline-3 focus-visible:outline-cash" />
+        <label htmlFor="ps-low" className="text-[0.9375rem] font-semibold">{L({ en: 'Warn me when below', hi: 'इससे कम हो तो बताएँ', hinglish: 'Isse kam ho to batayein' })}</label>
+        <input id="ps-low" value={low} onChange={(e) => setLow(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" className="num h-12 w-28 rounded-full border-0 bg-paper px-4 text-right text-[1rem] font-bold outline-none focus-visible:outline-3 focus-visible:outline-cash" />
       </div>
       <PrimaryButton disabled={busy} onClick={submit}><Check weight="bold" />{t('save')}</PrimaryButton>
-      <button type="button" onClick={() => app.reorder(p)} className="flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[15px] font-bold"><ShareNetwork weight="duotone" />{t('reorder')} · WhatsApp</button>
+      <button type="button" onClick={() => app.reorder(p)} className="flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[0.9375rem] font-bold"><ShareNetwork weight="duotone" />{t('reorder')} · WhatsApp</button>
     </Sheet>
   );
 }
@@ -382,16 +392,16 @@ function OtherPhoneSheet({ app, close }) {
   const url = urls[0];
   const secure = location.protocol === 'https:';
   async function copy() { try { await navigator.clipboard.writeText(url); app.showToast(t('copied')); } catch { app.showToast(url); } }
-  const point = (text) => <li className="flex gap-2 text-[15px]"><Check weight="bold" className="mt-1 shrink-0 text-cash-ink" />{text}</li>;
+  const point = (text) => <li className="flex gap-2 text-[0.9375rem]"><Check weight="bold" className="mt-1 shrink-0 text-cash-ink" />{text}</li>;
   return (
     <Sheet onClose={close} label={t('otherPhone')}>
       <Title sub={t('otherPhoneS')}>{t('otherPhone')}</Title>
       {url ? (
         <div className="flex flex-col gap-1 rounded-[20px] bg-chip px-4 py-3.5">
-          <span className="text-[14px] text-sub">{local ? t('otherPhoneHow') : L({ en: 'Open this link:', hi: 'यह लिंक खोलिए:', hinglish: 'Yeh link kholiye:' })}</span>
-          <span translate="no" className="text-[20px] font-bold break-all select-all">{url.replace(/^https?:\/\//, '')}</span>
+          <span className="text-[0.875rem] text-sub">{local ? t('otherPhoneHow') : L({ en: 'Open this link:', hi: 'यह लिंक खोलिए:', hinglish: 'Yeh link kholiye:' })}</span>
+          <span translate="no" className="text-[1.25rem] font-bold break-all select-all">{url.replace(/^https?:\/\//, '')}</span>
         </div>
-      ) : <p className="m-0 flex gap-2 rounded-[20px] bg-chip px-4 py-3.5 text-[15px]"><Info weight="duotone" className="mt-0.5 shrink-0" />{L({ en: 'Could not find this computer’s Wi‑Fi address. On the other phone, open this computer’s IP address with :3000.', hi: 'इस कंप्यूटर का Wi‑Fi पता नहीं मिला। दूसरे फ़ोन पर इस कंप्यूटर का IP और :3000 खोलिए।', hinglish: 'Is computer ka Wi‑Fi pata nahi mila. Doosre phone par IP aur :3000 kholiye.' })}</p>}
+      ) : <p className="m-0 flex gap-2 rounded-[20px] bg-chip px-4 py-3.5 text-[0.9375rem]"><Info weight="duotone" className="mt-0.5 shrink-0" />{L({ en: 'Could not find this computer’s Wi‑Fi address. On the other phone, open this computer’s IP address with :3000.', hi: 'इस कंप्यूटर का Wi‑Fi पता नहीं मिला। दूसरे फ़ोन पर इस कंप्यूटर का IP और :3000 खोलिए।', hinglish: 'Is computer ka Wi‑Fi pata nahi mila. Doosre phone par IP aur :3000 kholiye.' })}</p>}
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {point(L({ en: 'Entries from every phone go straight into the same book.', hi: 'हर फ़ोन की एंट्री तुरंत एक ही बही में जुड़ती है।', hinglish: 'Har phone ki entry turant ek hi bahi mein judti hai.' }))}
         {point(L({ en: 'Offline entries wait on the phone and sync when it reconnects.', hi: 'नेट न हो तो फ़ोन पर रुकती है, बाद में अपने-आप जुड़ जाती है।', hinglish: 'Net na ho to phone par rukti hai, baad mein jud jaati hai.' }))}
@@ -399,8 +409,8 @@ function OtherPhoneSheet({ app, close }) {
       </ul>
       {url && (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={copy} className="flex h-14 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[16px] font-bold"><Copy weight="duotone" />{L({ en: 'Copy', hi: 'कॉपी', hinglish: 'Copy' })}</button>
-          <PrimaryButton className="h-14 text-[16px]" onClick={() => app.share(`${app.shop || 'Munshi'} — ${url}`)}><ShareNetwork weight="duotone" />{t('sendLink')}</PrimaryButton>
+          <button type="button" onClick={copy} className="flex h-14 items-center justify-center gap-1.5 rounded-full border-0 bg-paper text-[1rem] font-bold"><Copy weight="duotone" />{L({ en: 'Copy', hi: 'कॉपी', hinglish: 'Copy' })}</button>
+          <PrimaryButton className="h-14 text-[1rem]" onClick={() => app.share(`${app.shop || 'Munshi'} — ${url}`)}><ShareNetwork weight="duotone" />{t('sendLink')}</PrimaryButton>
         </div>
       )}
     </Sheet>
@@ -416,8 +426,8 @@ function DemoSheet({ app, close }) {
       <div className="[&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-line">
         {phrases.map((q) => (
           <button key={q} type="button" onClick={() => { close(); app.handleUtterance(q, 'demo'); }} className="flex w-full items-center gap-3 border-0 bg-transparent py-3 text-left">
-            <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-lime-soft text-[17px] text-forest"><Microphone weight="fill" /></span>
-            <span className="flex-1 text-[15px] font-semibold">“{q}”</span><CaretRight weight="bold" className="text-faint" />
+            <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-lime-soft text-[1.0625rem] text-forest"><Microphone weight="fill" /></span>
+            <span className="flex-1 text-[0.9375rem] font-semibold">“{q}”</span><CaretRight weight="bold" className="text-faint" />
           </button>
         ))}
       </div>

@@ -65,7 +65,8 @@ const MIME = {
 };
 
 function serveStatic(req, res, pathname) {
-  let p = decodeURIComponent(pathname);
+  let p;
+  try { p = decodeURIComponent(pathname); } catch { return send(res, 400, 'Bad request'); } // e.g. /%E0%A4%A
   if (p === '/' || !path.extname(p)) p = '/index.html';
   const file = path.resolve(PUBLIC, '.' + p);
   if (file !== PUBLIC && !file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden');
@@ -139,6 +140,8 @@ route('POST', '/api/ask', async ({ req }) => {
 route('GET', '/api/transactions', ({ url }) => L.listTransactions(db, {
   limit: url.searchParams.get('limit') || 100,
   date: url.searchParams.get('date') || undefined,
+  from: url.searchParams.get('from') || undefined,
+  to: url.searchParams.get('to') || undefined,
   customer_id: url.searchParams.get('customer_id') || undefined,
 }));
 
@@ -193,30 +196,85 @@ route('POST', '/api/demo/reset', async ({ req }) => {
 // ------------------------------------------------------------------ server
 
 // Paid routes (Claude, Sarvam) are rate-limited per client so a public link
-// cannot drain the API credit. shortcut: in-memory, per process — fine for one
-// small server; use a shared store if this ever runs on several instances.
+// cannot drain the API credit, and capped per day for the whole server.
+// shortcut: in-memory, per process — fine for one small server; use a shared
+// store if this ever runs on several instances.
 const PAID = new Set(['/api/understand', '/api/stt', '/api/tts']);
 const LIMIT = Number(process.env.MUNSHI_RATE_LIMIT_PER_MIN || 30);
+const DAILY_PAID = Number(process.env.MUNSHI_DAILY_PAID_CALLS || 3000);
+// How many reverse proxies sit in front of us (Render: 1). Each appends the address it
+// saw to X-Forwarded-For, so the trustworthy client address is that many hops from the
+// right. With 0 the header is ignored: a client could write anything into it.
+const TRUSTED_PROXIES = Number(process.env.MUNSHI_TRUSTED_PROXIES || 0);
 const hits = new Map();
+const daily = { date: '', count: 0 };
+
+export function clientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (TRUSTED_PROXIES > 0 && xff.length >= TRUSTED_PROXIES) return xff[xff.length - TRUSTED_PROXIES];
+  return req.socket.remoteAddress || '';
+}
+
 function rateLimited(req, pathname) {
-  if (!PAID.has(pathname) || req.method !== 'POST') return false;
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  if (!PAID.has(pathname) || req.method !== 'POST') return null;
   const now = Date.now();
+  const today = istDate();
+  if (daily.date !== today) { daily.date = today; daily.count = 0; }
+  if (daily.count >= DAILY_PAID) return 'daily';
+  const ip = clientIp(req);
   const recent = (hits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= LIMIT) { hits.set(ip, recent); return 'minute'; }
   recent.push(now);
   hits.set(ip, recent);
-  if (hits.size > 5000) hits.clear();
-  return recent.length > LIMIT;
+  daily.count += 1;
+  // Forget clients that have been quiet for a minute, so the map stays small
+  // without wiping the counters of clients that are still active.
+  if (hits.size > 5000) for (const [k, v] of hits) if (now - v[v.length - 1] >= 60_000) hits.delete(k);
+  return null;
+}
+
+// Writes only from our own page: a JSON body (which a plain cross-site form or
+// text/plain fetch cannot send without a CORS preflight we never answer), and no
+// foreign Origin. Stops another website wiping or writing to a shop's local Munshi.
+function crossSiteWrite(req, pathname) {
+  if (req.method !== 'POST') return false;
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') {
+    try { if (new URL(origin).host !== req.headers.host) return true; } catch { return true; }
+  } else if (origin === 'null') return true;
+  if (req.headers['sec-fetch-site'] === 'cross-site') return true;
+  const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  if (pathname === '/api/stt') return !type.startsWith('audio/');
+  return type !== 'application/json';
 }
 
 export const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
+  try {
+    await handle(req, res);
+  } catch (e) {
+    // Backstop: one bad request must never take the whole shop's server down.
+    console.error('[munshi] request failed', e);
+    if (!res.headersSent) send(res, 500, { error: { code: 'server_error', message: 'Something went wrong — nothing was saved' } });
+    else res.destroy();
+  }
+});
+
+async function handle(req, res) {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { return send(res, 400, 'Bad request'); }
   if (!url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     return serveStatic(req, res, url.pathname);
   }
-  if (rateLimited(req, url.pathname)) {
+  if (crossSiteWrite(req, url.pathname)) {
+    return send(res, 403, { error: { code: 'cross_site', message: 'Writes are only accepted from the Munshi app itself' } });
+  }
+  const limited = rateLimited(req, url.pathname);
+  if (limited === 'minute') {
     return send(res, 429, { error: { code: 'rate_limited', message: 'Bahut tez — ek minute baad phir boliye. (Too many requests, try again in a minute.)' } });
+  }
+  if (limited === 'daily') {
+    return send(res, 429, { error: { code: 'daily_limit', message: 'Aaj ki awaaz ki limit poori. Type karke likhiye. (Daily voice limit reached — please type.)' } });
   }
   for (const r of routes) {
     if (r.method !== req.method) continue;
@@ -239,7 +297,7 @@ export const server = http.createServer(async (req, res) => {
     }
   }
   send(res, 404, { error: { code: 'not_found', message: 'No such API route' } });
-});
+}
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   server.listen(PORT, HOST, () => {

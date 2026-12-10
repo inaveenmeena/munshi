@@ -26,10 +26,10 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
         <Logo white className="h-6 self-start animate-in" alt="Munshi" />
         <div className="flex flex-1 flex-col items-center justify-center gap-8 py-8">
           <Orb on><Bars live color="var(--color-lime)" /></Orb>
-          <h1 className="m-0 animate-in text-center text-[40px] leading-[1.04] font-extrabold tracking-[-.035em] text-balance [animation-delay:.15s]">
+          <h1 className="m-0 animate-in text-center text-[2.5rem] leading-[1.04] font-extrabold tracking-[-.035em] text-balance [animation-delay:.15s]">
             {L({ en: 'Say the sale.', hi: 'बिक्री बोलिए।', hinglish: 'Sale boliye.' })}<br /><span className="text-lime">{L({ en: 'Munshi keeps the books.', hi: 'हिसाब मुंशी रखेगा।', hinglish: 'Hisaab Munshi rakhega.' })}</span>
           </h1>
-          <p className="m-0 max-w-[320px] animate-in text-center text-[17px] leading-normal text-white/75 [animation-delay:.25s]">{L({ en: 'Cash, UPI and udhaar written down as you speak. Count the drawer at night. Know what to order.', hi: 'नकद, UPI और उधार, बोलते ही लिखा जाए। रात को गल्ला मिलाइए। पता रहे क्या मँगाना है।', hinglish: 'Cash, UPI aur udhaar, bolte hi likha jaaye. Raat ko galla milaiye. Pata rahe kya mangana hai.' })}</p>
+          <p className="m-0 max-w-[320px] animate-in text-center text-[1.0625rem] leading-normal text-white/75 [animation-delay:.25s]">{L({ en: 'Cash, UPI and udhaar written down as you speak. Count the drawer at night. Know what to order.', hi: 'नकद, UPI और उधार, बोलते ही लिखा जाए। रात को गल्ला मिलाइए। पता रहे क्या मँगाना है।', hinglish: 'Cash, UPI aur udhaar, bolte hi likha jaaye. Raat ko galla milaiye. Pata rahe kya mangana hai.' })}</p>
         </div>
         <PrimaryButton tone="lime" className="h-[60px] w-full" onClick={next}>{L({ en: 'Get started', hi: 'शुरू करें', hinglish: 'Shuru karein' })}<ArrowRight weight="bold" /></PrimaryButton>
       </div>
@@ -44,7 +44,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
         <div role="radiogroup" aria-label="Language" className="flex flex-col gap-2.5">
           {LANGS.map((l) => (
             <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} onClick={() => setLang(l.id)}
-              className={cx('flex h-16 items-center justify-between rounded-[22px] border-0 px-5 text-[19px] font-bold', lang === l.id ? 'bg-forest text-lime' : 'bg-white text-ink shadow-card')}>
+              className={cx('flex h-16 items-center justify-between rounded-[22px] border-0 px-5 text-[1.1875rem] font-bold', lang === l.id ? 'bg-forest text-lime' : 'bg-white text-ink shadow-card')}>
               {l.label}{lang === l.id && <Check weight="bold" />}
             </button>
           ))}
@@ -56,7 +56,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
       sub: L({ en: 'It goes on bills and WhatsApp reminders.', hi: 'यह बिल और WhatsApp याद-दिहानी पर जाता है।', hinglish: 'Yeh bill aur WhatsApp reminder par jaata hai.' }),
       body: (
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && next()} aria-label={L({ en: 'Shop name', hi: 'दुकान का नाम', hinglish: 'Dukaan ka naam' })} placeholder="Ramesh Kirana Store"
-          className="h-16 w-full rounded-[22px] border-0 bg-white px-5 text-[20px] font-bold shadow-card outline-none focus-visible:outline-3 focus-visible:outline-cash" />
+          className="h-16 w-full rounded-[22px] border-0 bg-white px-5 text-[1.25rem] font-bold shadow-card outline-none focus-visible:outline-3 focus-visible:outline-cash" />
       ),
     },
     3: {
@@ -69,8 +69,8 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
             [Calculator, 'var(--color-cash-tint)', 'var(--color-cash-ink)', L({ en: 'Close the day', hi: 'दिन बंद करें', hinglish: 'Din band karein' }), L({ en: 'Count the drawer, Munshi finds the gap.', hi: 'गल्ला गिनिए, अंतर मुंशी ढूँढेगा।', hinglish: 'Galla giniye, antar Munshi dhoondhega.' })],
             [Package, 'var(--color-paper)', 'var(--color-ink)', L({ en: 'Stock and order list', hi: 'माल और ऑर्डर सूची', hinglish: 'Stock aur order list' }), L({ en: 'What runs out soon, and what to buy.', hi: 'क्या ख़त्म होगा, क्या मँगाना है।', hinglish: 'Kya khatam hoga, kya mangana hai.' })]].map(([I, bg, fg, a, b]) => (
             <div key={a} className="flex items-center gap-3.5 rounded-[22px] bg-white p-4 shadow-card">
-              <span className="grid size-11 shrink-0 place-items-center rounded-[15px] text-[20px]" style={{ background: bg, color: fg }}><I weight="duotone" /></span>
-              <span className="flex flex-col leading-tight"><span className="text-[16px] font-bold">{a}</span><span className="text-[14px] text-sub">{b}</span></span>
+              <span className="grid size-11 shrink-0 place-items-center rounded-[15px] text-[1.25rem]" style={{ background: bg, color: fg }}><I weight="duotone" /></span>
+              <span className="flex flex-col leading-tight"><span className="text-[1rem] font-bold">{a}</span><span className="text-[0.875rem] text-sub">{b}</span></span>
             </div>
           ))}
         </div>
@@ -82,7 +82,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
       body: (
         <div className="flex justify-center py-6">
           <button type="button" onClick={askMic} aria-label={L({ en: 'Allow microphone', hi: 'माइक की अनुमति दें', hinglish: 'Mic ki permission dein' })} className="rounded-full border-0 bg-transparent p-0">
-            <span className="mic-ball grid size-[120px] place-items-center rounded-full text-[44px] text-forest">{mic === 'ok' ? <Check weight="bold" /> : <Microphone weight="fill" />}</span>
+            <span className="mic-ball grid size-[120px] place-items-center rounded-full text-[2.75rem] text-forest">{mic === 'ok' ? <Check weight="bold" /> : <Microphone weight="fill" />}</span>
           </button>
         </div>
       ),
@@ -92,13 +92,13 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col bg-paper px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
       <div className="flex items-center gap-3">
-        <button type="button" aria-label={L({ en: 'Back', hi: 'पीछे', hinglish: 'Peeche' })} onClick={() => setStep(step - 1)} className="grid size-11 place-items-center rounded-full border-0 bg-white text-[19px] shadow-card"><CaretLeft weight="bold" /></button>
+        <button type="button" aria-label={L({ en: 'Back', hi: 'पीछे', hinglish: 'Peeche' })} onClick={() => setStep(step - 1)} className="grid size-11 place-items-center rounded-full border-0 bg-white text-[1.1875rem] shadow-card"><CaretLeft weight="bold" /></button>
         <div className="flex flex-1 gap-1.5" aria-label={`${step} / 4`}>{[1, 2, 3, 4].map((i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full transition-colors', i <= step ? 'bg-forest' : 'bg-line-2')} />)}</div>
-        <button type="button" onClick={finish} className="h-11 rounded-full border-0 bg-transparent px-2 text-[15px] font-semibold text-sub">{L({ en: 'Skip', hi: 'छोड़ें', hinglish: 'Skip' })}</button>
+        <button type="button" onClick={finish} className="h-11 rounded-full border-0 bg-transparent px-2 text-[0.9375rem] font-semibold text-sub">{L({ en: 'Skip', hi: 'छोड़ें', hinglish: 'Skip' })}</button>
       </div>
       <div key={step} className="flex flex-1 animate-in flex-col gap-2 pt-8">
-        <h1 className="m-0 text-[30px] leading-[1.08] font-extrabold tracking-[-.035em]">{steps.title}</h1>
-        <p className="m-0 pb-5 text-[16px] text-sub-2">{steps.sub}</p>
+        <h1 className="m-0 text-[1.875rem] leading-[1.08] font-extrabold tracking-[-.035em]">{steps.title}</h1>
+        <p className="m-0 pb-5 text-[1rem] text-sub-2">{steps.sub}</p>
         {steps.body}
       </div>
       <PrimaryButton className="h-[60px] w-full" onClick={step === 4 && mic === 'ask' ? askMic : next}>

@@ -1,5 +1,5 @@
 // Every full screen of the app. Layout and look follow the Munshi v4 Claude Design handoff.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   TrendUp, TrendDown, ArrowUpRight, Handshake, Package, Calculator, CaretRight, MagnifyingGlass, Receipt, Plus, Phone, BellRinging,
   WarningCircle, ArrowRight, Truck, ShareNetwork, Check, Lightbulb, Fire, PencilSimple, Tag, UsersThree, DeviceMobile, Translate, HandTap,
@@ -21,7 +21,7 @@ function useRecent(app, days = 30) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     const from = addDays(istToday(), -(days - 1));
-    api('/api/transactions?limit=3000').then((r) => setRows(r.filter((x) => x.business_date >= from))).catch(() => setRows([]));
+    api(`/api/transactions?from=${from}&limit=20000`).then((r) => setRows(r.filter((x) => x.business_date >= from))).catch(() => setRows([]));
   }, [app.data.todayTx, days]);
   return rows;
 }
@@ -39,10 +39,10 @@ export function EntryRow({ x, app, showDate = false }) {
     <button type="button" onClick={() => app.openSheet('txn', x)} className="flex w-full items-center gap-3 border-0 bg-transparent py-3 text-left">
       <Plate k={k} />
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
-        <span className={cx('truncate text-[15px] font-semibold', struck && 'text-sub line-through')}>{title}</span>
-        <span className="truncate text-[13px] text-sub">{meta}</span>
+        <span className={cx('truncate text-[0.9375rem] font-semibold', struck && 'text-sub line-through')}>{title}</span>
+        <span className="truncate text-[0.8125rem] text-sub">{meta}</span>
       </span>
-      <span className={cx('num text-[16px] font-bold whitespace-nowrap', struck && 'line-through')} style={{ color: m.amt }}>{struck ? '' : `${m.sign} `}{inr(x.amount_paise)}</span>
+      <span className={cx('num text-[1rem] font-bold whitespace-nowrap', struck && 'line-through')} style={{ color: m.amt }}>{struck ? '' : `${m.sign} `}{inr(x.amount_paise)}</span>
     </button>
   );
 }
@@ -84,19 +84,19 @@ export function Home({ app }) {
     <div className="animate-fade">
       <div className="flex items-center justify-between px-5 pt-1.5">
         <Logo />
-        <button type="button" aria-label={t('settings')} onClick={() => app.go('settings')} className="grid size-11 place-items-center rounded-full border-0 bg-forest text-[15px] font-bold text-lime">{initials(app.shop || t('myShop'))}</button>
+        <button type="button" aria-label={t('settings')} onClick={() => app.go('settings')} className="grid size-11 place-items-center rounded-full border-0 bg-forest text-[0.9375rem] font-bold text-lime">{initials(app.shop || t('myShop'))}</button>
       </div>
-      <p className="m-0 animate-in px-[22px] pt-[18px] pb-3 text-[16px] font-medium text-sub-2">{greeting}, <span className="font-bold text-ink">{app.shop || t('myShop')}</span></p>
+      <p className="m-0 animate-in px-[22px] pt-[18px] pb-3 text-[1rem] font-medium text-sub-2">{greeting}, <span className="font-bold text-ink">{app.shop || t('myShop')}</span></p>
 
       {/* Hero: today's sales, the day's climb, and how it was paid. */}
       <section aria-labelledby="sales-h" className="hero mx-4 animate-in rounded-[32px] px-[22px] pt-[22px] pb-[18px] [animation-delay:.1s]">
         <span className="hero-dots" />
         <div className="relative flex items-center justify-between">
-          <h2 id="sales-h" className="m-0 text-[15px] font-semibold text-white/80">{t('todaysSales')}</h2>
-          <span className="flex h-[26px] items-center gap-1.5 rounded-full bg-white/10 px-2.5 text-[12px] font-bold tracking-[.04em] text-lime"><span className="size-1.5 animate-blink rounded-full bg-lime" />LIVE</span>
+          <h2 id="sales-h" className="m-0 text-[0.9375rem] font-semibold text-white/80">{t('todaysSales')}</h2>
+          <span className="flex h-[26px] items-center gap-1.5 rounded-full bg-white/10 px-2.5 text-[0.75rem] font-bold tracking-[.04em] text-lime"><span className="size-1.5 animate-blink rounded-full bg-lime" />LIVE</span>
         </div>
         <BigMoney className="relative mt-1.5">{total.toLocaleString('en-IN')}</BigMoney>
-        <div className="relative mt-2 flex flex-wrap items-center gap-2 text-[14px]">
+        <div className="relative mt-2 flex flex-wrap items-center gap-2 text-[0.875rem]">
           {delta !== null && delta !== 0 && (
             <span className={cx('flex h-6 items-center gap-0.5 rounded-full px-2 font-bold', delta > 0 ? 'bg-lime text-forest' : 'bg-white/12 text-white')}>{delta > 0 ? <TrendUp weight="bold" /> : <TrendDown weight="bold" />}{Math.abs(delta)}%</span>
           )}
@@ -108,7 +108,7 @@ export function Home({ app }) {
           <path d={spark.d} fill="none" stroke="#C5F27A" strokeWidth="2.5" strokeLinecap="round" vectorEffect="non-scaling-stroke" style={{ strokeDasharray: 600, animation: 'm-line 1.4s .2s ease-out both' }} />
           <circle cx="300" cy={spark.endY} r="4.5" fill="#C5F27A" stroke="#0F3B2B" strokeWidth="2" />
         </svg>
-        <div className="relative mt-1 flex justify-between text-[11px] text-white/70" aria-hidden="true"><span>8 am</span><span>12 pm</span><span>4 pm</span><span>{L({ en: 'Now', hi: 'अभी', hinglish: 'Abhi' })}</span></div>
+        <div className="relative mt-1 flex justify-between text-[0.6875rem] text-white/70" aria-hidden="true"><span>8 am</span><span>12 pm</span><span>4 pm</span><span>{L({ en: 'Now', hi: 'अभी', hinglish: 'Abhi' })}</span></div>
         <div className="relative mt-4 flex flex-col gap-3 border-t border-white/12 pt-3.5">
           <div className="flex h-2 gap-[3px]" aria-hidden="true">
             {['cash', 'upi', 'udhaar'].map((k) => <span key={k} className="rounded-full transition-[flex] duration-500" style={{ flex: split[k] || (split.n ? 0 : 1), background: PM[k].dot, opacity: split.n ? 1 : 0.25 }} />)}
@@ -116,8 +116,8 @@ export function Home({ app }) {
           <dl className="m-0 grid grid-cols-3">
             {['cash', 'upi', 'udhaar'].map((k) => (
               <div key={k} className="flex flex-col">
-                <dt className="flex items-center gap-1.5 text-[12px] text-white/80"><span className="size-[7px] rounded-full" style={{ background: PM[k].dot }} />{L(PM[k].l)}</dt>
-                <dd className="num m-0 text-[17px] font-bold">{R(split[k])}</dd>
+                <dt className="flex items-center gap-1.5 text-[0.75rem] text-white/80"><span className="size-[7px] rounded-full" style={{ background: PM[k].dot }} />{L(PM[k].l)}</dt>
+                <dd className="num m-0 text-[1.0625rem] font-bold">{R(split[k])}</dd>
               </div>
             ))}
           </dl>
@@ -134,28 +134,28 @@ export function Home({ app }) {
       </div>
 
       <button type="button" onClick={() => app.go(closedToday ? 'closed' : 'closeDay')} className="press lime-fade mx-4 mt-2.5 flex w-[calc(100%-32px)] animate-in items-center gap-3 rounded-[22px] border-0 px-3.5 py-3 text-left [animation-delay:.24s]">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-forest text-[18px] text-lime">{closedToday ? <Check weight="bold" /> : <Calculator weight="duotone" />}</span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-forest text-[1.125rem] text-lime">{closedToday ? <Check weight="bold" /> : <Calculator weight="duotone" />}</span>
         <span className="flex flex-1 flex-col leading-tight">
-          <span className="text-[16px] font-bold">{closedToday ? t('dayClosed') : t('closeDay')}</span>
-          <span className="text-[13px] text-[#3F5A2A]">{closedToday ? L({ en: 'See today’s summary', hi: 'आज का सार देखें', hinglish: 'Aaj ka summary dekhein' }) : L({ en: 'Count cash, takes a minute', hi: 'कैश गिनिए, एक मिनट लगेगा', hinglish: 'Cash giniye, ek minute lagega' })}</span>
+          <span className="text-[1rem] font-bold">{closedToday ? t('dayClosed') : t('closeDay')}</span>
+          <span className="text-[0.8125rem] text-[#3F5A2A]">{closedToday ? L({ en: 'See today’s summary', hi: 'आज का सार देखें', hinglish: 'Aaj ka summary dekhein' }) : L({ en: 'Count cash, takes a minute', hi: 'कैश गिनिए, एक मिनट लगेगा', hinglish: 'Cash giniye, ek minute lagega' })}</span>
         </span>
-        <CaretRight weight="bold" className="text-[18px] text-[#2B4A10]" />
+        <CaretRight weight="bold" className="text-[1.125rem] text-[#2B4A10]" />
       </button>
 
       <div className="flex animate-in items-baseline justify-between px-[22px] pt-[22px] pb-1 [animation-delay:.3s]">
-        <h2 className="m-0 text-[19px] font-extrabold tracking-[-.02em]">{t('today')}</h2>
-        <button type="button" onClick={() => app.go('sales')} className="flex items-center gap-1 border-0 bg-transparent py-1.5 pl-3 text-[15px] font-bold text-forest">{t('seeAll')}<CaretRight weight="bold" className="text-[13px]" /></button>
+        <h2 className="m-0 text-[1.1875rem] font-extrabold tracking-[-.02em]">{t('today')}</h2>
+        <button type="button" onClick={() => app.go('sales')} className="flex items-center gap-1 border-0 bg-transparent py-1.5 pl-3 text-[0.9375rem] font-bold text-forest">{t('seeAll')}<CaretRight weight="bold" className="text-[0.8125rem]" /></button>
       </div>
       {data.todayTx.length ? (
         <Card className="mt-1 animate-in [animation-delay:.34s]"><Rows>{data.todayTx.slice(0, 5).map((x) => <EntryRow key={x.id} x={x} app={app} />)}</Rows></Card>
       ) : (
         <Card className="mt-1 py-5">
           <div className="flex flex-col items-center gap-3 text-center">
-            <span className="text-[17px] font-bold">{t('noEntries')}</span>
-            <span className="text-[14px] text-sub">{t('trySaying')}</span>
+            <span className="text-[1.0625rem] font-bold">{t('noEntries')}</span>
+            <span className="text-[0.875rem] text-sub">{t('trySaying')}</span>
             <div className="flex flex-wrap justify-center gap-2">
               {['2 kilo cheeni aur 1 Maggi, 100 rupaye cash', 'Ramesh ne 500 ka samaan udhaar liya', 'Mohan ne 300 wapas diye'].map((q) => (
-                <button key={q} type="button" onClick={() => app.handleUtterance(q, 'demo')} className="rounded-full border-0 bg-lime-soft px-3.5 py-2 text-[14px] font-semibold text-forest">“{q}”</button>
+                <button key={q} type="button" onClick={() => app.handleUtterance(q, 'demo')} className="rounded-full border-0 bg-lime-soft px-3.5 py-2 text-[0.875rem] font-semibold text-forest">“{q}”</button>
               ))}
             </div>
           </div>
@@ -169,13 +169,13 @@ function Tile({ onClick, icon, iconBg, iconFg, label, value, sub, subColor }) {
   return (
     <button type="button" onClick={onClick} className="press flex flex-col gap-2.5 rounded-[26px] border-0 bg-white p-4 text-left shadow-tile">
       <span className="flex w-full items-center justify-between">
-        <span className="grid size-9 place-items-center rounded-xl text-[17px]" style={{ background: iconBg, color: iconFg }}>{icon}</span>
-        <ArrowUpRight weight="bold" className="text-[17px] text-faint" />
+        <span className="grid size-9 place-items-center rounded-xl text-[1.0625rem]" style={{ background: iconBg, color: iconFg }}>{icon}</span>
+        <ArrowUpRight weight="bold" className="text-[1.0625rem] text-faint" />
       </span>
       <span className="flex min-w-0 flex-col leading-[1.15]">
-        <span className="text-[13px] font-medium text-sub">{label}</span>
-        <span className="num text-[23px] font-extrabold tracking-[-.03em]">{value}</span>
-        <span className="truncate text-[13px] font-semibold" style={{ color: subColor || 'var(--color-sub-2)' }}>{sub}</span>
+        <span className="text-[0.8125rem] font-medium text-sub">{label}</span>
+        <span className="num text-[1.4375rem] font-extrabold tracking-[-.03em]">{value}</span>
+        <span className="truncate text-[0.8125rem] font-semibold" style={{ color: subColor || 'var(--color-sub-2)' }}>{sub}</span>
       </span>
     </button>
   );
@@ -208,8 +208,8 @@ export function Sales({ app }) {
         return (
           <section key={d}>
             <div className="flex items-baseline justify-between px-[22px] pt-5 pb-2">
-              <h2 className="m-0 text-[17px] font-extrabold tracking-[-.01em]">{dayLabel(d)}</h2>
-              <span className="text-[14px] font-semibold text-sub">{L({ en: `${sales.length} ${sales.length === 1 ? 'sale' : 'sales'}`, hi: `${sales.length} बिक्री`, hinglish: `${sales.length} sale` })} · {R(sales.reduce((a, x) => a + x.amount_paise, 0))}</span>
+              <h2 className="m-0 text-[1.0625rem] font-extrabold tracking-[-.01em]">{dayLabel(d)}</h2>
+              <span className="text-[0.875rem] font-semibold text-sub">{L({ en: `${sales.length} ${sales.length === 1 ? 'sale' : 'sales'}`, hi: `${sales.length} बिक्री`, hinglish: `${sales.length} sale` })} · {R(sales.reduce((a, x) => a + x.amount_paise, 0))}</span>
             </div>
             <Card><Rows>{list.map((x) => <EntryRow key={x.id} x={x} app={app} />)}</Rows></Card>
           </section>
@@ -237,14 +237,14 @@ export function Khata({ app }) {
   const list = [...data.customers].sort((a, b) => b.balance_paise - a.balance_paise).filter((c) => !ql || c.name.toLowerCase().includes(ql) || (c.note || '').toLowerCase().includes(ql) || (c.aliases || []).some((a) => a.toLowerCase().includes(ql)));
   return (
     <div className="animate-fade">
-      <PageTitle right={<button type="button" onClick={() => app.openSheet('newCustomer')} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-ink px-4 text-[15px] font-semibold text-white"><Plus weight="bold" />{L({ en: 'Add', hi: 'जोड़ें', hinglish: 'Add' })}</button>}>{t('khataTitle')}</PageTitle>
+      <PageTitle right={<button type="button" onClick={() => app.openSheet('newCustomer')} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-ink px-4 text-[0.9375rem] font-semibold text-white"><Plus weight="bold" />{L({ en: 'Add', hi: 'जोड़ें', hinglish: 'Add' })}</button>}>{t('khataTitle')}</PageTitle>
       <section className="peach mx-4 mt-3.5 animate-in rounded-[30px] px-[22px] py-5">
-        <h2 className="m-0 text-[15px] font-semibold text-udh-deep">{L({ en: 'To collect', hi: 'वसूलना है', hinglish: 'Vasoolna hai', ta: 'வசூலிக்க' })}</h2>
+        <h2 className="m-0 text-[0.9375rem] font-semibold text-udh-deep">{L({ en: 'To collect', hi: 'वसूलना है', hinglish: 'Vasoolna hai', ta: 'வசூலிக்க' })}</h2>
         <BigMoney size={48} symbolColor="var(--color-udh-ink)" className="mt-0.5">{digits(total)}</BigMoney>
-        <div className="mt-3.5 flex gap-4 text-[14px]">
-          <span className="flex flex-col leading-tight"><span className="text-udh-deep">{L({ en: 'Customers', hi: 'ग्राहक', hinglish: 'Grahak' })}</span><span className="text-[17px] font-bold">{owe.length}</span></span>
+        <div className="mt-3.5 flex gap-4 text-[0.875rem]">
+          <span className="flex flex-col leading-tight"><span className="text-udh-deep">{L({ en: 'Customers', hi: 'ग्राहक', hinglish: 'Grahak' })}</span><span className="text-[1.0625rem] font-bold">{owe.length}</span></span>
           <span className="w-px bg-udh-deep/15" />
-          <span className="flex flex-col leading-tight"><span className="text-udh-deep">{L({ en: 'Got back this week', hi: 'इस हफ़्ते वापस मिले', hinglish: 'Is hafte wapas mile' })}</span><span className="num text-[17px] font-bold text-cash-ink">{R(data.snapshot.week.collections)}</span></span>
+          <span className="flex flex-col leading-tight"><span className="text-udh-deep">{L({ en: 'Got back this week', hi: 'इस हफ़्ते वापस मिले', hinglish: 'Is hafte wapas mile' })}</span><span className="num text-[1.0625rem] font-bold text-cash-ink">{R(data.snapshot.week.collections)}</span></span>
         </div>
       </section>
       <Field className="mt-3" icon={<MagnifyingGlass weight="bold" />} value={q} onChange={(e) => setQ(e.target.value)} placeholder={L({ en: 'Name', hi: 'नाम', hinglish: 'Naam' })} aria-label={t('search')} type="search" />
@@ -257,10 +257,10 @@ export function Khata({ app }) {
                 <button key={c.id} type="button" onClick={() => app.go('customer', { id: c.id })} className="flex w-full animate-in items-center gap-3 border-0 bg-transparent py-3 text-left" style={{ animationDelay: `${Math.min(i, 10) * 0.04}s` }}>
                   <Avatar name={c.name} dot={st.dot} />
                   <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                    <span className="truncate text-[16px] font-semibold">{c.name}{c.note ? <span className="font-medium text-sub"> · {c.note}</span> : null}</span>
-                    <span className="text-[13px] font-medium" style={{ color: st.mc }}>{st.m}</span>
+                    <span className="truncate text-[1rem] font-semibold">{c.name}{c.note ? <span className="font-medium text-sub"> · {c.note}</span> : null}</span>
+                    <span className="text-[0.8125rem] font-medium" style={{ color: st.mc }}>{st.m}</span>
                   </span>
-                  <span className="num text-[16px] font-bold">{c.balance_paise > 0 ? R(c.balance_paise) : L({ en: 'Settled', hi: 'चुकता', hinglish: 'Chukta' })}</span>
+                  <span className="num text-[1rem] font-bold">{c.balance_paise > 0 ? R(c.balance_paise) : L({ en: 'Settled', hi: 'चुकता', hinglish: 'Chukta' })}</span>
                 </button>
               );
             })}
@@ -278,19 +278,29 @@ export function Customer({ app }) {
   const { t, L } = app;
   const id = app.route.id;
   const [c, setC] = useState(null);
+  const gotBusy = useRef(false);
+  const gotReq = useRef({});
+  const [gotBusyState, setGotBusyState] = useState(false);
   const load = () => api('/api/customers/' + id).then(setC).catch(() => setC(false));
   useEffect(() => { load(); }, [id, app.data.customers]); // eslint-disable-line react-hooks/exhaustive-deps
   if (c === null) return <div className="animate-fade"><TopBar title="" onBack={() => app.go('khata')} back={t('close')} /></div>;
   if (c === false) return <div><TopBar title="" onBack={() => app.go('khata')} back={t('close')} /><Empty icon={<WarningCircle weight="duotone" />} title={t('failed')} /></div>;
   const bal = c.balance_paise;
   async function got(paise) {
-    if (!(paise > 0)) return;
+    // One tap, one entry: a busy flag stops double taps, and the request_id is kept per
+    // amount so a retry of the same tap can never be counted twice.
+    if (!(paise > 0) || gotBusy.current) return;
+    gotBusy.current = true; setGotBusyState(true);
+    const key = `${c.id}:${paise}:${bal}`;
+    if (gotReq.current.key !== key) gotReq.current = { key, id: rid() };
     try {
-      const res = await api('/api/transactions', { method: 'POST', body: { request_id: rid(), type: 'collection', amount: paise / 100, customer_id: c.id, payment_mode: 'cash', business_date: istToday(), source: 'manual', device: deviceName(), language: app.lang } });
+      const res = await app.post('/api/transactions', { request_id: gotReq.current.id, type: 'collection', amount: paise / 100, customer_id: c.id, payment_mode: 'cash', business_date: istToday(), source: 'manual', device: deviceName(), language: app.lang });
+      if (!res) return; // offline: kept on this phone
+      gotReq.current = {};
       buzz([20, 60, 20]);
       app.toastAdd({ title: L({ en: `${R(paise)} received from ${c.name}`, hi: `${c.name} से ${R(paise)} मिले`, hinglish: `${c.name} se ${R(paise)} mile` }), description: `${L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} ${inr(res.customer?.balance_paise ?? bal - paise)}`, onUndo: () => app.undoSave({ saved: res.transaction }) });
       await app.refresh();
-    } catch (e) { app.showToast(e.network ? t('offlineBanner') : e.message, true); }
+    } catch (e) { app.showToast(e.message, true); } finally { gotBusy.current = false; setGotBusyState(false); }
   }
   async function remind() {
     const shop = app.shop || L({ en: 'our shop', hi: 'हमारी दुकान', hinglish: 'hamari dukaan' });
@@ -305,28 +315,28 @@ export function Customer({ app }) {
     <div className="flex min-h-[calc(100dvh-24px)] animate-in flex-col">
       <div className="flex items-center justify-between px-5 pt-1">
         <CircleButton label={t('close')} onClick={() => app.go('khata')}><ArrowLeftIcon /></CircleButton>
-        {bal > 0 && <CircleButton label={L({ en: 'Send a reminder on WhatsApp', hi: 'WhatsApp पर याद दिलाएँ', hinglish: 'WhatsApp par yaad dilayein' })} onClick={remind} className="text-[18px] text-forest"><BellRinging weight="duotone" /></CircleButton>}
+        {bal > 0 && <CircleButton label={L({ en: 'Send a reminder on WhatsApp', hi: 'WhatsApp पर याद दिलाएँ', hinglish: 'WhatsApp par yaad dilayein' })} onClick={remind} className="text-[1.125rem] text-forest"><BellRinging weight="duotone" /></CircleButton>}
       </div>
       <div className="flex flex-col items-center gap-1 pt-2.5 text-center">
-        <Avatar name={c.name} size={72} className="text-[24px] font-extrabold" />
-        <h1 className="m-0 mt-1.5 text-[22px] font-extrabold tracking-[-.02em]">{c.name}</h1>
-        <span className="text-[14px] text-sub">{[c.note, since && L({ en: `customer since ${since}`, hi: `${since} से ग्राहक`, hinglish: `${since} se grahak` })].filter(Boolean).join(' · ')}</span>
-        <span className="mt-3.5 text-[14px] font-semibold" style={{ color: bal > 0 ? 'var(--color-udh-ink)' : 'var(--color-cash-ink)' }}>{bal > 0 ? L({ en: 'Owes you', hi: 'आपका बाकी', hinglish: 'Aapka baaki' }) : bal < 0 ? t('advance') : L({ en: 'All settled', hi: 'सब चुकता', hinglish: 'Sab chukta' })}</span>
-        <span className="num text-[52px] leading-none font-extrabold tracking-[-.045em]" style={{ color: bal > 0 ? 'var(--color-ink)' : 'var(--color-cash-ink)' }}>{R(bal)}</span>
+        <Avatar name={c.name} size={72} className="text-[1.5rem] font-extrabold" />
+        <h1 className="m-0 mt-1.5 text-[1.375rem] font-extrabold tracking-[-.02em]">{c.name}</h1>
+        <span className="text-[0.875rem] text-sub">{[c.note, since && L({ en: `customer since ${since}`, hi: `${since} से ग्राहक`, hinglish: `${since} se grahak` })].filter(Boolean).join(' · ')}</span>
+        <span className="mt-3.5 text-[0.875rem] font-semibold" style={{ color: bal > 0 ? 'var(--color-udh-ink)' : 'var(--color-cash-ink)' }}>{bal > 0 ? L({ en: 'Owes you', hi: 'आपका बाकी', hinglish: 'Aapka baaki' }) : bal < 0 ? t('advance') : L({ en: 'All settled', hi: 'सब चुकता', hinglish: 'Sab chukta' })}</span>
+        <span className="num text-[3.25rem] leading-none font-extrabold tracking-[-.045em]" style={{ color: bal > 0 ? 'var(--color-ink)' : 'var(--color-cash-ink)' }}>{R(bal)}</span>
       </div>
       <div className="mx-4 mt-5 grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => app.openSheet('touch', { type: 'credit_sale', customerId: c.id })} className="press flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-udh-tint text-[15px] font-bold text-udh-ink"><Handshake weight="duotone" />{L({ en: 'Gave udhaar', hi: 'उधार दिया', hinglish: 'Udhaar diya' })}</button>
-        <button type="button" onClick={() => app.openSheet('touch', { type: 'collection', customerId: c.id })} className="press flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-cash-tint text-[15px] font-bold text-cash-ink"><Coins weight="duotone" />{L({ en: 'Other amount', hi: 'और रकम', hinglish: 'Aur amount' })}</button>
+        <button type="button" onClick={() => app.openSheet('touch', { type: 'credit_sale', customerId: c.id })} className="press flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-udh-tint text-[0.9375rem] font-bold text-udh-ink"><Handshake weight="duotone" />{L({ en: 'Gave udhaar', hi: 'उधार दिया', hinglish: 'Udhaar diya' })}</button>
+        <button type="button" onClick={() => app.openSheet('touch', { type: 'collection', customerId: c.id })} className="press flex h-12 items-center justify-center gap-1.5 rounded-full border-0 bg-cash-tint text-[0.9375rem] font-bold text-cash-ink"><Coins weight="duotone" />{L({ en: 'Other amount', hi: 'और रकम', hinglish: 'Aur amount' })}</button>
       </div>
       {c.history.length ? (
         <Card className="mt-3 px-4 py-1.5"><Rows>{c.history.map((x) => <EntryRow key={x.id} x={{ ...x, customer_name: null }} app={app} showDate />)}</Rows></Card>
       ) : <Empty icon={<Receipt weight="duotone" />} title={L({ en: 'No entries yet', hi: 'अभी कोई एंट्री नहीं', hinglish: 'Abhi koi entry nahi' })} />}
       {bal > 0 && (
         <div className="sticky bottom-0 z-[5] mt-auto flex flex-col gap-2.5 bg-[linear-gradient(180deg,rgba(243,244,240,0),#F3F4F0_30%)] px-4 pt-3.5 pb-[max(22px,env(safe-area-inset-bottom))]">
-          <span className="pl-1.5 text-[14px] font-semibold text-sub-2">{L({ en: 'Got money back', hi: 'पैसे वापस मिले', hinglish: 'Paise wapas mile' })}</span>
+          <span className="pl-1.5 text-[0.875rem] font-semibold text-sub-2">{L({ en: 'Got money back', hi: 'पैसे वापस मिले', hinglish: 'Paise wapas mile' })}</span>
           <div className="grid grid-cols-[1fr_1fr_1.3fr] gap-2">
-            {[20000, 50000].filter((v) => v < bal).map((v) => <button key={v} type="button" onClick={() => got(v)} className="press h-[58px] rounded-full border-0 bg-white text-[17px] font-bold shadow-card">{R(v)}</button>)}
-            <button type="button" onClick={() => got(bal)} className="press col-start-3 h-[58px] rounded-full border-0 bg-forest text-[17px] font-bold text-lime">{L({ en: 'All', hi: 'पूरे', hinglish: 'Poore' })} {R(bal)}</button>
+            {[20000, 50000].filter((v) => v < bal).map((v) => <button key={v} type="button" disabled={gotBusyState} onClick={() => got(v)} className="press h-[58px] rounded-full border-0 bg-white text-[1.0625rem] font-bold shadow-card">{R(v)}</button>)}
+            <button type="button" disabled={gotBusyState} onClick={() => got(bal)} className="press col-start-3 h-[58px] rounded-full border-0 bg-forest text-[1.0625rem] font-bold text-lime">{L({ en: 'All', hi: 'पूरे', hinglish: 'Poore' })} {R(bal)}</button>
           </div>
         </div>
       )}
@@ -374,12 +384,12 @@ export function Stock({ app }) {
           <section className="hero-quiet mx-4 mt-3.5 flex animate-in flex-col gap-3.5 rounded-[28px] p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex flex-col gap-0.5">
-                <h2 className="m-0 text-[21px] leading-tight font-extrabold tracking-[-.02em]">{soon.length ? L({ en: `${soon.length} items will run out soon`, hi: `${soon.length} सामान जल्दी ख़त्म होंगे`, hinglish: `${soon.length} items jaldi khatam honge` }) : L({ en: 'Everything is stocked', hi: 'सब सामान भरा है', hinglish: 'Sab samaan bhara hai' })}</h2>
-                <span className="text-[14px] text-white/72">{L({ en: 'Worked out from how fast they sell', hi: 'बिक्री की रफ़्तार से निकाला', hinglish: 'Bikri ki raftaar se nikala' })}</span>
+                <h2 className="m-0 text-[1.3125rem] leading-tight font-extrabold tracking-[-.02em]">{soon.length ? L({ en: `${soon.length} items will run out soon`, hi: `${soon.length} सामान जल्दी ख़त्म होंगे`, hinglish: `${soon.length} items jaldi khatam honge` }) : L({ en: 'Everything is stocked', hi: 'सब सामान भरा है', hinglish: 'Sab samaan bhara hai' })}</h2>
+                <span className="text-[0.875rem] text-white/72">{L({ en: 'Worked out from how fast they sell', hi: 'बिक्री की रफ़्तार से निकाला', hinglish: 'Bikri ki raftaar se nikala' })}</span>
               </div>
-              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-lime/16 text-[19px] text-lime"><WarningCircle weight="duotone" /></span>
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-lime/16 text-[1.1875rem] text-lime"><WarningCircle weight="duotone" /></span>
             </div>
-            {soon.length > 0 && <PrimaryButton tone="lime" className="h-[52px] text-[16px]" onClick={() => app.go('order')}>{store.get('orderedOn', '') === istToday() ? L({ en: 'Ordered today · view list', hi: 'आज ऑर्डर हुआ · सूची देखें', hinglish: 'Aaj order hua · list dekhein' }) : L({ en: 'Make order list', hi: 'ऑर्डर सूची बनाएँ', hinglish: 'Order list banayein' })}<ArrowRight weight="bold" /></PrimaryButton>}
+            {soon.length > 0 && <PrimaryButton tone="lime" className="h-[52px] text-[1rem]" onClick={() => app.go('order')}>{store.get('orderedOn', '') === istToday() ? L({ en: 'Ordered today · view list', hi: 'आज ऑर्डर हुआ · सूची देखें', hinglish: 'Aaj order hua · list dekhein' }) : L({ en: 'Make order list', hi: 'ऑर्डर सूची बनाएँ', hinglish: 'Order list banayein' })}<ArrowRight weight="bold" /></PrimaryButton>}
           </section>
           {items.length ? (
             <Card className="mt-3 px-4">
@@ -390,20 +400,20 @@ export function Stock({ app }) {
                   return (
                     <button key={i.id} type="button" onClick={() => app.openSheet('product', i.id)} className="flex w-full animate-in items-center gap-3.5 border-0 bg-transparent py-[13px] text-left" style={{ animationDelay: `${Math.min(k, 10) * 0.04}s` }}>
                       <span className="grid size-[46px] shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(${c} 0 ${i.pct}%, #EEF0EA ${i.pct}% 100%)` }} aria-hidden="true">
-                        <span className="grid size-9 place-items-center rounded-full bg-white text-[12px] font-extrabold" style={{ color: fg }}>{i.days != null ? `${Math.min(i.days, 99)}d` : '—'}</span>
+                        <span className="grid size-9 place-items-center rounded-full bg-white text-[0.75rem] font-extrabold" style={{ color: fg }}>{i.days != null ? `${Math.min(i.days, 99)}d` : '—'}</span>
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                        <span className="truncate text-[16px] font-semibold">{name0(i.name)}</span>
-                        <span className="text-[13px] text-sub">{qtyFmt(i.quantity)} {i.unit} {L({ en: 'left', hi: 'बचा', hinglish: 'bacha' })}{i.rate > 0 ? ` · ${L({ en: 'sells', hi: 'बिकता', hinglish: 'bikta' })} ${qtyFmt(i.rate)}/${L({ en: 'day', hi: 'दिन', hinglish: 'din' })}` : ''}</span>
+                        <span className="truncate text-[1rem] font-semibold">{name0(i.name)}</span>
+                        <span className="text-[0.8125rem] text-sub">{qtyFmt(i.quantity)} {i.unit} {L({ en: 'left', hi: 'बचा', hinglish: 'bacha' })}{i.rate > 0 ? ` · ${L({ en: 'sells', hi: 'बिकता', hinglish: 'bikta' })} ${qtyFmt(i.rate)}/${L({ en: 'day', hi: 'दिन', hinglish: 'din' })}` : ''}</span>
                       </span>
-                      <span className="text-right text-[13px] font-bold" style={{ color: fg }}>{i.crit ? L({ en: 'Order now', hi: 'अभी मँगाएँ', hinglish: 'Abhi mangayein' }) : i.warn ? L({ en: 'This week', hi: 'इस हफ़्ते', hinglish: 'Is hafte' }) : L({ en: 'Good', hi: 'ठीक', hinglish: 'Theek' })}</span>
+                      <span className="text-right text-[0.8125rem] font-bold" style={{ color: fg }}>{i.crit ? L({ en: 'Order now', hi: 'अभी मँगाएँ', hinglish: 'Abhi mangayein' }) : i.warn ? L({ en: 'This week', hi: 'इस हफ़्ते', hinglish: 'Is hafte' }) : L({ en: 'Good', hi: 'ठीक', hinglish: 'Theek' })}</span>
                     </button>
                   );
                 })}
               </Rows>
             </Card>
           ) : <Empty icon={<Package weight="duotone" />} title={L({ en: 'No items yet', hi: 'अभी कोई सामान नहीं', hinglish: 'Abhi koi samaan nahi' })} sub={L({ en: 'Say “Cheeni ke 20 kilo aaye” to add stock.', hi: 'बोलिए "चीनी के 20 किलो आए"', hinglish: 'Boliye "Cheeni ke 20 kilo aaye"' })} />}
-          <button type="button" onClick={() => app.openSheet('entry', { type: 'stock_purchase' })} className="mx-4 mt-2.5 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-[1.5px] border-dashed border-[#C9CDC2] bg-transparent text-[16px] font-semibold"><Plus weight="bold" />{L({ en: 'Record a stock purchase', hi: 'माल ख़रीद लिखें', hinglish: 'Maal kharid likhein' })}</button>
+          <button type="button" onClick={() => app.openSheet('entry', { type: 'stock_purchase' })} className="mx-4 mt-2.5 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-[1.5px] border-dashed border-[#C9CDC2] bg-transparent text-[1rem] font-semibold"><Plus weight="bold" />{L({ en: 'Record a stock purchase', hi: 'माल ख़रीद लिखें', hinglish: 'Maal kharid likhein' })}</button>
         </>
       ) : <Suppliers app={app} />}
     </div>
@@ -428,21 +438,21 @@ function Suppliers({ app }) {
   return (
     <>
       <section className="mx-4 mt-3.5 flex animate-in flex-col gap-0.5 rounded-[28px] bg-white px-[22px] py-5">
-        <h2 className="m-0 text-[14px] font-semibold text-sub">{L({ en: 'Spent on stock this week', hi: 'इस हफ़्ते माल पर ख़र्च', hinglish: 'Is hafte maal par kharch' })}</h2>
+        <h2 className="m-0 text-[0.875rem] font-semibold text-sub">{L({ en: 'Spent on stock this week', hi: 'इस हफ़्ते माल पर ख़र्च', hinglish: 'Is hafte maal par kharch' })}</h2>
         <BigMoney size={44} symbolColor="var(--color-sub)">{digits(data.snapshot.week.stock_purchases)}</BigMoney>
-        <span className="mt-1 text-[14px] text-sub-2">{next ? L({ en: `Next due: ${next.n} on ${shortDate(next.due)}`, hi: `अगला भुगतान: ${next.n}, ${shortDate(next.due)}`, hinglish: `Agla payment: ${next.n}, ${shortDate(next.due)}` }) : L({ en: `Last 30 days: ${R(month)} in ${buys.length} bills`, hi: `30 दिन: ${R(month)}, ${buys.length} बिल`, hinglish: `30 din: ${R(month)}, ${buys.length} bills` })}</span>
+        <span className="mt-1 text-[0.875rem] text-sub-2">{next ? L({ en: `Next due: ${next.n} on ${shortDate(next.due)}`, hi: `अगला भुगतान: ${next.n}, ${shortDate(next.due)}`, hinglish: `Agla payment: ${next.n}, ${shortDate(next.due)}` }) : L({ en: `Last 30 days: ${R(month)} in ${buys.length} bills`, hi: `30 दिन: ${R(month)}, ${buys.length} बिल`, hinglish: `30 din: ${R(month)}, ${buys.length} bills` })}</span>
       </section>
       {list.length ? (
         <Card className="mt-3 px-4">
           <Rows>
             {list.map((g) => (
               <button key={g.n} type="button" onClick={() => app.openSheet('entry', { type: 'stock_purchase', supplier: g.n })} className="flex w-full items-center gap-3 border-0 bg-transparent py-3.5 text-left">
-                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-paper text-[18px] text-forest"><Truck weight="duotone" /></span>
+                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-paper text-[1.125rem] text-forest"><Truck weight="duotone" /></span>
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                  <span className="truncate text-[16px] font-semibold">{g.n}</span>
-                  <span className="text-[13px] text-sub">{L({ en: `${g.bills} bills · last ${shortDate(g.last)}`, hi: `${g.bills} बिल · आख़िरी ${shortDate(g.last)}`, hinglish: `${g.bills} bills · last ${shortDate(g.last)}` })}{g.due ? ` · ${L({ en: 'pay by', hi: 'देय', hinglish: 'dena' })} ${shortDate(g.due)}` : ''}</span>
+                  <span className="truncate text-[1rem] font-semibold">{g.n}</span>
+                  <span className="text-[0.8125rem] text-sub">{L({ en: `${g.bills} bills · last ${shortDate(g.last)}`, hi: `${g.bills} बिल · आख़िरी ${shortDate(g.last)}`, hinglish: `${g.bills} bills · last ${shortDate(g.last)}` })}{g.due ? ` · ${L({ en: 'pay by', hi: 'देय', hinglish: 'dena' })} ${shortDate(g.due)}` : ''}</span>
                 </span>
-                <span className="flex flex-col items-end leading-tight"><span className="num text-[16px] font-bold">{R(g.total)}</span><span className="text-[12px] font-bold text-cash-ink">{L({ en: 'New purchase', hi: 'नई ख़रीद', hinglish: 'Nayi kharid' })}</span></span>
+                <span className="flex flex-col items-end leading-tight"><span className="num text-[1rem] font-bold">{R(g.total)}</span><span className="text-[0.75rem] font-bold text-cash-ink">{L({ en: 'New purchase', hi: 'नई ख़रीद', hinglish: 'Nayi kharid' })}</span></span>
               </button>
             ))}
           </Rows>
@@ -468,8 +478,8 @@ export function OrderList({ app }) {
     <div className="flex min-h-[calc(100dvh-24px)] animate-in flex-col">
       <TopBar title={L({ en: 'Order list', hi: 'ऑर्डर सूची', hinglish: 'Order list' })} onBack={() => app.go('stock')} back={t('close')} />
       <div className="flex flex-col gap-1 px-[22px] pt-[18px]">
-        <h2 className="m-0 text-[30px] leading-[1.08] font-extrabold tracking-[-.035em]">{L({ en: 'Enough for about a week', hi: 'लगभग एक हफ़्ते के लिए', hinglish: 'Lagbhag ek hafte ke liye' })}</h2>
-        <span className="text-[15px] text-sub-2">{L({ en: 'These amounts come from your sales. Change any of them.', hi: 'ये मात्रा आपकी बिक्री से है। कोई भी बदलिए।', hinglish: 'Yeh matra aapki bikri se hai. Koi bhi badaliye.' })}</span>
+        <h2 className="m-0 text-[1.875rem] leading-[1.08] font-extrabold tracking-[-.035em]">{L({ en: 'Enough for about a week', hi: 'लगभग एक हफ़्ते के लिए', hinglish: 'Lagbhag ek hafte ke liye' })}</h2>
+        <span className="text-[0.9375rem] text-sub-2">{L({ en: 'These amounts come from your sales. Change any of them.', hi: 'ये मात्रा आपकी बिक्री से है। कोई भी बदलिए।', hinglish: 'Yeh matra aapki bikri se hai. Koi bhi badaliye.' })}</span>
       </div>
       {items.length ? (
         <Card className="mt-3.5 px-4 py-1.5">
@@ -477,8 +487,8 @@ export function OrderList({ app }) {
             {items.map((i) => (
               <div key={i.id} className="flex items-center gap-2.5 py-[11px]">
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                  <span className="truncate text-[16px] font-semibold">{name0(i.name)}</span>
-                  <span className="text-[12px] font-semibold text-udh-ink">{i.days != null ? L({ en: `${i.days} days left`, hi: `${i.days} दिन बचे`, hinglish: `${i.days} din bache` }) : `${qtyFmt(i.quantity)} ${i.unit} ${L({ en: 'left', hi: 'बचा', hinglish: 'bacha' })}`}</span>
+                  <span className="truncate text-[1rem] font-semibold">{name0(i.name)}</span>
+                  <span className="text-[0.75rem] font-semibold text-udh-ink">{i.days != null ? L({ en: `${i.days} days left`, hi: `${i.days} दिन बचे`, hinglish: `${i.days} din bache` }) : `${qtyFmt(i.quantity)} ${i.unit} ${L({ en: 'left', hi: 'बचा', hinglish: 'bacha' })}`}</span>
                 </span>
                 <Stepper value={`${q(i)} ${i.unit}`} onDec={() => bump(i, -step(i))} onInc={() => bump(i, step(i))} labelDec={L({ en: 'Less', hi: 'कम', hinglish: 'Kam' })} labelInc={L({ en: 'More', hi: 'ज़्यादा', hinglish: 'Zyada' })} />
               </div>
@@ -488,7 +498,7 @@ export function OrderList({ app }) {
       ) : <Empty icon={<Check weight="bold" />} title={L({ en: 'Nothing to order', hi: 'कुछ मँगाना नहीं', hinglish: 'Kuch mangana nahi' })} />}
       {items.length > 0 && (
         <div className="sticky bottom-[22px] z-[5] mx-4 mt-auto grid grid-cols-[60px_1fr] gap-2.5 pt-6">
-          <button type="button" aria-label={L({ en: 'Share list', hi: 'सूची भेजें', hinglish: 'List bhejein' })} onClick={() => app.share(text)} className="grid h-[60px] place-items-center rounded-full border-0 bg-white text-[21px] shadow-card"><ShareNetwork weight="duotone" /></button>
+          <button type="button" aria-label={L({ en: 'Share list', hi: 'सूची भेजें', hinglish: 'List bhejein' })} onClick={() => app.share(text)} className="grid h-[60px] place-items-center rounded-full border-0 bg-white text-[1.3125rem] shadow-card"><ShareNetwork weight="duotone" /></button>
           <PrimaryButton tone={ordered ? 'soft' : 'forest'} className="h-[60px]" onClick={() => { const v = !ordered; setOrdered(v); store.set('orderedOn', v ? istToday() : ''); if (v) app.showToast(L({ en: 'Marked as ordered', hi: 'ऑर्डर हो गया', hinglish: 'Order mark ho gaya' })); }}>
             {ordered ? <><Check weight="bold" />{L({ en: 'Ordered today', hi: 'आज ऑर्डर हुआ', hinglish: 'Aaj order hua' })}</> : <><Phone weight="duotone" />{L({ en: 'Mark as ordered', hi: 'ऑर्डर हुआ', hinglish: 'Order ho gaya' })}</>}
           </PrimaryButton>
@@ -540,21 +550,21 @@ export function Stats({ app }) {
       <section className="hero-quiet mx-4 mt-3 rounded-[30px] p-[22px] shadow-[0_24px_40px_-22px_rgba(10,42,31,.6)]">
         <div className="flex items-start justify-between gap-2">
           <div className="flex flex-col">
-            <h2 className="m-0 text-[14px] font-normal text-white/72">{label}</h2>
-            <span className="num text-[40px] leading-[1.05] font-extrabold tracking-[-.04em]">{R(s.total_sales)}</span>
+            <h2 className="m-0 text-[0.875rem] font-normal text-white/72">{label}</h2>
+            <span className="num text-[2.5rem] leading-[1.05] font-extrabold tracking-[-.04em]">{R(s.total_sales)}</span>
           </div>
           <div className="flex flex-col items-end gap-2">
-            {delta !== null && delta !== 0 && <span className={cx('flex h-7 items-center gap-0.5 rounded-full px-2.5 text-[13px] font-extrabold', delta > 0 ? 'bg-lime text-forest' : 'bg-white/12 text-white')}>{delta > 0 ? <TrendUp weight="bold" /> : <TrendDown weight="bold" />}{Math.abs(delta)}%</span>}
-            <button type="button" onClick={hear} className="flex h-9 items-center gap-1.5 rounded-full border-0 bg-white/10 px-3 text-[13px] font-bold text-white"><SpeakerHigh weight="duotone" />{L({ en: 'Hear it', hi: 'सुनिए', hinglish: 'Suniye' })}</button>
+            {delta !== null && delta !== 0 && <span className={cx('flex h-7 items-center gap-0.5 rounded-full px-2.5 text-[0.8125rem] font-extrabold', delta > 0 ? 'bg-lime text-forest' : 'bg-white/12 text-white')}>{delta > 0 ? <TrendUp weight="bold" /> : <TrendDown weight="bold" />}{Math.abs(delta)}%</span>}
+            <button type="button" onClick={hear} className="flex h-9 items-center gap-1.5 rounded-full border-0 bg-white/10 px-3 text-[0.8125rem] font-bold text-white"><SpeakerHigh weight="duotone" />{L({ en: 'Hear it', hi: 'सुनिए', hinglish: 'Suniye' })}</button>
           </div>
         </div>
-        <span className="text-[13px] text-white/60">{delta !== null ? (per === 'today' ? t('vsYesterday') : L({ en: 'vs the day before', hi: 'परसों से', hinglish: 'parson se' })) : t('notProfit')}</span>
+        <span className="text-[0.8125rem] text-white/60">{delta !== null ? (per === 'today' ? t('vsYesterday') : L({ en: 'vs the day before', hi: 'परसों से', hinglish: 'parson se' })) : t('notProfit')}</span>
         <div className="mt-4 flex h-[120px] items-end gap-2" role="img" aria-label={`${label}: ${bars.map((b) => `${b[0]} ${R(b[1])}`).join(', ')}`}>
           {bars.map(([d, v], i) => (
             <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-              <span className="text-[11px] font-bold text-lime" style={{ opacity: v === bmax && v > 0 ? 1 : 0 }}>{L({ en: 'Best', hi: 'सबसे', hinglish: 'Best' })}</span>
+              <span className="text-[0.6875rem] font-bold text-lime" style={{ opacity: v === bmax && v > 0 ? 1 : 0 }}>{L({ en: 'Best', hi: 'सबसे', hinglish: 'Best' })}</span>
               <span className="w-full origin-bottom rounded-[10px]" style={{ height: `${Math.max(4, (v / bmax) * 88)}%`, background: v === bmax && v > 0 ? 'var(--color-lime)' : 'rgba(255,255,255,.2)', animation: `m-grow .6s ${i * 0.05}s var(--ease-out-soft) both` }} />
-              <span className="text-[12px] text-white/78">{d}</span>
+              <span className="text-[0.75rem] text-white/78">{d}</span>
             </div>
           ))}
         </div>
@@ -562,11 +572,11 @@ export function Stats({ app }) {
 
       <Card className="mt-3 flex items-center gap-[18px] p-[18px]">
         <span className="grid size-24 shrink-0 place-items-center rounded-full" style={{ background: mixTotal ? `conic-gradient(var(--color-cash) 0 ${pc}%, var(--color-upi) ${pc}% ${pc + pu}%, var(--color-udh) ${pc + pu}% 100%)` : 'var(--color-line)' }} aria-hidden="true">
-          <span className="flex size-[66px] flex-col items-center justify-center rounded-full bg-white leading-none"><span className="text-[18px] font-extrabold">{pc}%</span><span className="text-[11px] text-sub">{L(PM.cash.l).toLowerCase()}</span></span>
+          <span className="flex size-[66px] flex-col items-center justify-center rounded-full bg-white leading-none"><span className="text-[1.125rem] font-extrabold">{pc}%</span><span className="text-[0.6875rem] text-sub">{L(PM.cash.l).toLowerCase()}</span></span>
         </span>
         <div className="flex flex-1 flex-col gap-2">
           {['cash', 'upi', 'udhaar'].map((k) => (
-            <div key={k} className="flex items-center gap-2 text-[15px]"><span className="size-[9px] rounded-[3px]" style={{ background: PM[k].bg }} /><span className="flex-1 text-[#3B423A]">{L(PM[k].l)}</span><span className="num font-bold">{R(mix[k])}</span></div>
+            <div key={k} className="flex items-center gap-2 text-[0.9375rem]"><span className="size-[9px] rounded-[3px]" style={{ background: PM[k].bg }} /><span className="flex-1 text-[#3B423A]">{L(PM[k].l)}</span><span className="num font-bold">{R(mix[k])}</span></div>
           ))}
         </div>
       </Card>
@@ -575,9 +585,9 @@ export function Stats({ app }) {
         <Rows>
           {[[KIND.got, s.collections, L({ en: 'Old udhaar paid back, not a sale', hi: 'पुराना उधार, बिक्री नहीं', hinglish: 'Purana udhaar, bikri nahi' })], [KIND.exp, s.expenses], [KIND.stock, s.stock_purchases], [KIND.udhaar, s.outstanding, L({ en: 'Owed to you, all customers', hi: 'सब ग्राहकों का बाकी', hinglish: 'Sab grahakon ka baaki' })]].map(([m, v, note], n) => (
             <div key={n} className="flex items-center gap-3 py-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl text-[16px]" style={{ background: m.tint, color: m.fg }}><m.Icon weight="duotone" /></span>
-              <span className="flex flex-1 flex-col leading-tight"><span className="text-[15px] font-semibold">{n === 3 ? L({ en: 'Udhaar to collect', hi: 'वसूलना है', hinglish: 'Vasoolna hai' }) : L(m.l)}</span>{note && <span className="text-[13px] text-sub">{note}</span>}</span>
-              <span className="num text-[16px] font-bold" style={{ color: m.amt }}>{R(v)}</span>
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl text-[1rem]" style={{ background: m.tint, color: m.fg }}><m.Icon weight="duotone" /></span>
+              <span className="flex flex-1 flex-col leading-tight"><span className="text-[0.9375rem] font-semibold">{n === 3 ? L({ en: 'Udhaar to collect', hi: 'वसूलना है', hinglish: 'Vasoolna hai' }) : L(m.l)}</span>{note && <span className="text-[0.8125rem] text-sub">{note}</span>}</span>
+              <span className="num text-[1rem] font-bold" style={{ color: m.amt }}>{R(v)}</span>
             </div>
           ))}
         </Rows>
@@ -585,16 +595,16 @@ export function Stats({ app }) {
 
       {top.length > 0 && (
         <Card className="mt-3 px-4 py-1.5">
-          <h2 className="m-0 pt-3 pb-1.5 text-[16px] font-extrabold">{L({ en: 'Best sellers', hi: 'सबसे ज़्यादा बिके', hinglish: 'Sabse zyada bike' })}</h2>
+          <h2 className="m-0 pt-3 pb-1.5 text-[1rem] font-extrabold">{L({ en: 'Best sellers', hi: 'सबसे ज़्यादा बिके', hinglish: 'Sabse zyada bike' })}</h2>
           {top.map((x) => (
             <div key={x.n} className="flex flex-col gap-1.5 border-t border-line py-2.5">
-              <div className="flex items-center gap-2.5"><span className="flex-1 text-[15px] font-semibold">{x.n}</span><span className="text-[13px] text-sub">{qtyFmt(x.q)} {x.u}</span><span className="num w-[76px] text-right text-[15px] font-bold">{R(x.a)}</span></div>
+              <div className="flex items-center gap-2.5"><span className="flex-1 text-[0.9375rem] font-semibold">{x.n}</span><span className="text-[0.8125rem] text-sub">{qtyFmt(x.q)} {x.u}</span><span className="num w-[76px] text-right text-[0.9375rem] font-bold">{R(x.a)}</span></div>
               <span className="h-[5px] overflow-hidden rounded-full bg-line"><span className="block h-full rounded-full bg-[linear-gradient(90deg,#17A86B,#C5F27A)]" style={{ width: `${Math.round((x.a / top[0].a) * 100)}%` }} /></span>
             </div>
           ))}
         </Card>
       )}
-      <button type="button" onClick={() => app.go('sales')} className="mx-4 mt-3 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-0 bg-white text-[16px] font-bold shadow-card"><Receipt weight="duotone" />{t('allEntries')}</button>
+      <button type="button" onClick={() => app.go('sales')} className="mx-4 mt-3 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-0 bg-white text-[1rem] font-bold shadow-card"><Receipt weight="duotone" />{t('allEntries')}</button>
     </div>
   );
 }
@@ -608,6 +618,7 @@ export function CloseDay({ app }) {
   const [opening, setOpening] = useState(() => Number(store.get('openingCash', 2000)));
   const [editOpen, setEditOpen] = useState(false);
   const [fixGone, setFixGone] = useState(false);
+  const fixBusy = useRef(false);
   const upd = (next) => { setD(next); store.set(key, next); };
   const tx = data.todayTx.filter(live);
   const cashMode = (x) => x.payment_mode !== 'upi' && x.payment_mode !== 'credit';
@@ -621,11 +632,13 @@ export function CloseDay({ app }) {
   // A short drawer often means a UPI sale marked as cash: offer the one that matches the gap.
   const suspect = touched && diff < 0 && !fixGone ? tx.find((x) => x.type === 'cash_sale' && cashMode(x) && x.amount_paise === -diff) : null;
   async function fix() {
+    if (fixBusy.current) return; // a double tap would send a second correction
+    fixBusy.current = true;
     try {
       await api(`/api/transactions/${suspect.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Close day: was UPI', changes: { payment_mode: 'upi' } } });
       app.showToast(L({ en: `Moved ${R(suspect.amount_paise)} to UPI`, hi: `${R(suspect.amount_paise)} UPI में गया`, hinglish: `${R(suspect.amount_paise)} UPI mein gaya` }));
       await app.refresh();
-    } catch (e) { app.showToast(e.message, true); }
+    } catch (e) { app.showToast(e.message, true); } finally { fixBusy.current = false; }
   }
   function close() {
     store.set('closedDays', [...new Set([...store.get('closedDays', []), istToday()])].slice(-120));
@@ -638,57 +651,57 @@ export function CloseDay({ app }) {
   return (
     <div className="flex min-h-[calc(100dvh-24px)] animate-in flex-col">
       <TopBar title={t('closeDay')} onBack={() => app.go('home')} back={t('close')} />
-      <h2 className="m-0 px-[22px] pt-4 text-[28px] leading-[1.1] font-extrabold tracking-[-.035em]">{L({ en: 'Count the cash in your drawer', hi: 'गल्ले का कैश गिनिए', hinglish: 'Galle ka cash giniye' })}</h2>
+      <h2 className="m-0 px-[22px] pt-4 text-[1.75rem] leading-[1.1] font-extrabold tracking-[-.035em]">{L({ en: 'Count the cash in your drawer', hi: 'गल्ले का कैश गिनिए', hinglish: 'Galle ka cash giniye' })}</h2>
       <Card className="mt-3.5">
         <Rows>
           {NOTES.map((v) => {
             const n = d.notes[v] || 0;
             return (
               <div key={v} className="flex items-center gap-2.5 py-2">
-                <span className="grid h-[34px] w-[60px] place-items-center rounded-lg bg-cash-tint text-[14px] font-extrabold text-cash-ink shadow-[inset_0_0_0_1px_rgba(14,107,67,.14)]">₹{v}</span>
-                <span className="num flex-1 text-[14px] text-sub">{R(v * n * 100)}</span>
+                <span className="grid h-[34px] w-[60px] place-items-center rounded-lg bg-cash-tint text-[0.875rem] font-extrabold text-cash-ink shadow-[inset_0_0_0_1px_rgba(14,107,67,.14)]">₹{v}</span>
+                <span className="num flex-1 text-[0.875rem] text-sub">{R(v * n * 100)}</span>
                 <Stepper value={n} minW={34} onDec={() => upd({ ...d, notes: { ...d.notes, [v]: Math.max(0, n - 1) } })} onInc={() => upd({ ...d, notes: { ...d.notes, [v]: n + 1 } })}
                   labelDec={L({ en: `One less ₹${v} note`, hi: `₹${v} का एक नोट कम`, hinglish: `₹${v} ka ek note kam` })} labelInc={L({ en: `One more ₹${v} note`, hi: `₹${v} का एक नोट और`, hinglish: `₹${v} ka ek note aur` })} />
               </div>
             );
           })}
           <div className="flex items-center gap-2.5 py-2">
-            <span className="grid h-[34px] w-[60px] place-items-center rounded-lg bg-paper text-[18px] text-sub"><Coins weight="duotone" /></span>
-            <span className="flex-1 text-[14px] text-sub">{L({ en: 'Coins', hi: 'सिक्के', hinglish: 'Sikke' })}</span>
+            <span className="grid h-[34px] w-[60px] place-items-center rounded-lg bg-paper text-[1.125rem] text-sub"><Coins weight="duotone" /></span>
+            <span className="flex-1 text-[0.875rem] text-sub">{L({ en: 'Coins', hi: 'सिक्के', hinglish: 'Sikke' })}</span>
             <Stepper value={R((d.coins || 0) * 100)} minW={56} onDec={() => upd({ ...d, coins: Math.max(0, (d.coins || 0) - 10) })} onInc={() => upd({ ...d, coins: (d.coins || 0) + 10 })} labelDec="−₹10" labelInc="+₹10" />
           </div>
         </Rows>
       </Card>
       <Card className="mt-3 flex flex-col gap-2.5 p-[18px]">
-        <div className="flex items-center justify-between text-[16px]">
+        <div className="flex items-center justify-between text-[1rem]">
           <span className="text-sub">{t('openingCash')}</span>
           {editOpen ? (
             <input autoFocus inputMode="numeric" aria-label={t('openingCash')} value={opening || ''} onChange={(e) => setOpening(Number(e.target.value.replace(/\D/g, '')) || 0)} onBlur={() => setEditOpen(false)} onKeyDown={(e) => e.key === 'Enter' && setEditOpen(false)}
               className="num h-10 w-28 rounded-full border-0 bg-paper px-3 text-right font-bold outline-none focus-visible:outline-3 focus-visible:outline-cash" />
           ) : <button type="button" onClick={() => setEditOpen(true)} className="num flex items-center gap-1.5 border-0 bg-transparent p-0 font-bold">{R(opening * 100)}<PencilSimple weight="bold" className="text-sub" /></button>}
         </div>
-        <div className="flex justify-between text-[16px]"><span className="text-sub">{L({ en: 'Cash in today', hi: 'आज नकद आया', hinglish: 'Aaj cash aaya' })}</span><span className="num font-bold text-cash-ink">+ {R(cashIn)}</span></div>
-        <div className="flex justify-between text-[16px]"><span className="text-sub">{L({ en: 'Cash paid out', hi: 'नकद दिया', hinglish: 'Cash diya' })}</span><span className="num font-bold">− {R(cashOut)}</span></div>
-        <div className="flex justify-between text-[16px]"><span className="text-sub">{L({ en: 'Cash should be', hi: 'कैश होना चाहिए', hinglish: 'Cash hona chahiye' })}</span><span className="num font-bold">{R(expected)}</span></div>
-        <div className="flex justify-between text-[16px]"><span className="text-sub">{L({ en: 'You counted', hi: 'आपने गिना', hinglish: 'Aapne gina' })}</span><span className="num font-bold">{R(counted)}</span></div>
+        <div className="flex justify-between text-[1rem]"><span className="text-sub">{L({ en: 'Cash in today', hi: 'आज नकद आया', hinglish: 'Aaj cash aaya' })}</span><span className="num font-bold text-cash-ink">+ {R(cashIn)}</span></div>
+        <div className="flex justify-between text-[1rem]"><span className="text-sub">{L({ en: 'Cash paid out', hi: 'नकद दिया', hinglish: 'Cash diya' })}</span><span className="num font-bold">− {R(cashOut)}</span></div>
+        <div className="flex justify-between text-[1rem]"><span className="text-sub">{L({ en: 'Cash should be', hi: 'कैश होना चाहिए', hinglish: 'Cash hona chahiye' })}</span><span className="num font-bold">{R(expected)}</span></div>
+        <div className="flex justify-between text-[1rem]"><span className="text-sub">{L({ en: 'You counted', hi: 'आपने गिना', hinglish: 'Aapne gina' })}</span><span className="num font-bold">{R(counted)}</span></div>
         <div className="h-px bg-line" />
         <div className="flex items-center justify-between" aria-live="polite">
-          <span className="text-[17px] font-bold">{!touched ? L({ en: 'Count to check', hi: 'गिनकर मिलाइए', hinglish: 'Ginkar milaiye' }) : diff === 0 ? L({ en: 'All matches', hi: 'सब मिल गया', hinglish: 'Sab mil gaya' }) : diff < 0 ? L({ en: 'Short by', hi: 'कम है', hinglish: 'Kam hai' }) : L({ en: 'Extra', hi: 'ज़्यादा है', hinglish: 'Zyada hai' })}</span>
-          <span className="num text-[30px] font-extrabold tracking-[-.035em] transition-colors" style={{ color: diffColor }}>{!touched ? '—' : diff === 0 ? <Check weight="bold" /> : R(Math.abs(diff))}</span>
+          <span className="text-[1.0625rem] font-bold">{!touched ? L({ en: 'Count to check', hi: 'गिनकर मिलाइए', hinglish: 'Ginkar milaiye' }) : diff === 0 ? L({ en: 'All matches', hi: 'सब मिल गया', hinglish: 'Sab mil gaya' }) : diff < 0 ? L({ en: 'Short by', hi: 'कम है', hinglish: 'Kam hai' }) : L({ en: 'Extra', hi: 'ज़्यादा है', hinglish: 'Zyada hai' })}</span>
+          <span className="num text-[1.875rem] font-extrabold tracking-[-.035em] transition-colors" style={{ color: diffColor }}>{!touched ? '—' : diff === 0 ? <Check weight="bold" /> : R(Math.abs(diff))}</span>
         </div>
       </Card>
       <Card className="mt-3 flex items-center gap-3 p-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] text-[18px]" style={{ background: PM.upi.tint, color: PM.upi.fg }}><Scan weight="duotone" /></span>
-        <span className="flex flex-1 flex-col leading-tight"><span className="text-[15px] font-semibold">{L({ en: 'UPI received today', hi: 'आज UPI में आया', hinglish: 'Aaj UPI mein aaya' })}</span><span className="text-[13px] text-sub">{L({ en: 'Check it matches your UPI app', hi: 'अपने UPI ऐप से मिलाइए', hinglish: 'Apne UPI app se milaiye' })}</span></span>
-        <span className="num text-[17px] font-bold">{R(upi)}</span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-[14px] text-[1.125rem]" style={{ background: PM.upi.tint, color: PM.upi.fg }}><Scan weight="duotone" /></span>
+        <span className="flex flex-1 flex-col leading-tight"><span className="text-[0.9375rem] font-semibold">{L({ en: 'UPI received today', hi: 'आज UPI में आया', hinglish: 'Aaj UPI mein aaya' })}</span><span className="text-[0.8125rem] text-sub">{L({ en: 'Check it matches your UPI app', hi: 'अपने UPI ऐप से मिलाइए', hinglish: 'Apne UPI app se milaiye' })}</span></span>
+        <span className="num text-[1.0625rem] font-bold">{R(upi)}</span>
       </Card>
       {suspect && (
         <div className="mx-4 mt-3 flex animate-in flex-col gap-2.5 rounded-[24px] bg-lime-soft px-[18px] py-4">
-          <span className="flex items-center gap-1.5 text-[14px] font-bold text-[#2B4A10]"><Lightbulb weight="duotone" />{L({ en: 'Maybe this is it', hi: 'शायद यह है', hinglish: 'Shayad yeh hai' })}</span>
-          <span className="text-[15px] leading-snug">{L({ en: `At ${timeOf(suspect.created_at)}, ${R(suspect.amount_paise)}${suspect.items?.length ? ` for ${itemsLine(suspect.items, 1)}` : ''} was marked Cash. Was it UPI?`, hi: `${timeOf(suspect.created_at)} बजे ${R(suspect.amount_paise)} नकद लिखा गया। क्या वह UPI था?`, hinglish: `${timeOf(suspect.created_at)} baje ${R(suspect.amount_paise)} cash likha gaya. Kya woh UPI tha?` })}</span>
+          <span className="flex items-center gap-1.5 text-[0.875rem] font-bold text-[#2B4A10]"><Lightbulb weight="duotone" />{L({ en: 'Maybe this is it', hi: 'शायद यह है', hinglish: 'Shayad yeh hai' })}</span>
+          <span className="text-[0.9375rem] leading-snug">{L({ en: `At ${timeOf(suspect.created_at)}, ${R(suspect.amount_paise)}${suspect.items?.length ? ` for ${itemsLine(suspect.items, 1)}` : ''} was marked Cash. Was it UPI?`, hi: `${timeOf(suspect.created_at)} बजे ${R(suspect.amount_paise)} नकद लिखा गया। क्या वह UPI था?`, hinglish: `${timeOf(suspect.created_at)} baje ${R(suspect.amount_paise)} cash likha gaya. Kya woh UPI tha?` })}</span>
           <div className="flex gap-2">
-            <button type="button" onClick={fix} className="h-11 rounded-full border-0 bg-forest px-[18px] text-[15px] font-semibold text-white">{L({ en: 'Yes, it was UPI', hi: 'हाँ, UPI था', hinglish: 'Haan, UPI tha' })}</button>
-            <button type="button" onClick={() => setFixGone(true)} className="h-11 rounded-full border-0 bg-white px-[18px] text-[15px] font-semibold">{L({ en: 'No', hi: 'नहीं', hinglish: 'Nahi' })}</button>
+            <button type="button" onClick={fix} className="h-11 rounded-full border-0 bg-forest px-[18px] text-[0.9375rem] font-semibold text-white">{L({ en: 'Yes, it was UPI', hi: 'हाँ, UPI था', hinglish: 'Haan, UPI tha' })}</button>
+            <button type="button" onClick={() => setFixGone(true)} className="h-11 rounded-full border-0 bg-white px-[18px] text-[0.9375rem] font-semibold">{L({ en: 'No', hi: 'नहीं', hinglish: 'Nahi' })}</button>
           </div>
         </div>
       )}
@@ -721,19 +734,19 @@ export function DayClosed({ app }) {
   return (
     <div className="night fixed inset-0 z-30 mx-auto flex max-w-[480px] animate-fade flex-col items-center overflow-y-auto pb-28">
       <div className="mt-[max(90px,12dvh)]"><CheckBurst bg="var(--color-lime)" ink="#0F3B2B" size={104} glow="0 0 70px rgba(197,242,122,.45)" /></div>
-      <h1 className="m-0 mt-[26px] animate-in text-[30px] font-extrabold tracking-[-.03em] [animation-delay:.3s]">{t('dayClosed')}</h1>
-      <span className="animate-in text-[16px] text-white/72 [animation-delay:.36s]">{date}</span>
+      <h1 className="m-0 mt-[26px] animate-in text-[1.875rem] font-extrabold tracking-[-.03em] [animation-delay:.3s]">{t('dayClosed')}</h1>
+      <span className="animate-in text-[1rem] text-white/72 [animation-delay:.36s]">{date}</span>
       <dl className="m-0 mx-5 mt-[26px] flex animate-in flex-col gap-3 self-stretch rounded-[26px] bg-white/7 px-5 py-[18px] shadow-[inset_0_0_0_1px_rgba(255,255,255,.1)] [animation-delay:.44s]">
-        <div className="flex items-baseline justify-between"><dt className="text-white/72">{L({ en: 'Total sales', hi: 'कुल बिक्री', hinglish: 'Kul bikri' })}</dt><dd className="num m-0 text-[26px] font-extrabold tracking-[-.03em]">{R(s.total_sales)}</dd></div>
+        <div className="flex items-baseline justify-between"><dt className="text-white/72">{L({ en: 'Total sales', hi: 'कुल बिक्री', hinglish: 'Kul bikri' })}</dt><dd className="num m-0 text-[1.625rem] font-extrabold tracking-[-.03em]">{R(s.total_sales)}</dd></div>
         {['cash', 'upi', 'udhaar'].map((k) => (
-          <div key={k} className="flex justify-between text-[15px]"><dt className="flex items-center gap-2 text-white/72"><span className="size-2 rounded-full" style={{ background: PM[k].dot }} />{L(PM[k].l)}</dt><dd className="num m-0 font-bold">{R(split[k])}</dd></div>
+          <div key={k} className="flex justify-between text-[0.9375rem]"><dt className="flex items-center gap-2 text-white/72"><span className="size-2 rounded-full" style={{ background: PM[k].dot }} />{L(PM[k].l)}</dt><dd className="num m-0 font-bold">{R(split[k])}</dd></div>
         ))}
         <div className="h-px bg-white/12" />
-        <div className="flex justify-between text-[15px]"><dt className="text-white/72">{L({ en: 'Cash difference', hi: 'कैश का अंतर', hinglish: 'Cash ka antar' })}</dt><dd className="num m-0 font-bold" style={{ color: rec && rec.diff !== 0 ? 'var(--color-udh-dot)' : 'var(--color-lime)' }}>{diffTxt}</dd></div>
+        <div className="flex justify-between text-[0.9375rem]"><dt className="text-white/72">{L({ en: 'Cash difference', hi: 'कैश का अंतर', hinglish: 'Cash ka antar' })}</dt><dd className="num m-0 font-bold" style={{ color: rec && rec.diff !== 0 ? 'var(--color-udh-dot)' : 'var(--color-lime)' }}>{diffTxt}</dd></div>
       </dl>
-      {n > 0 && <span className="mt-[18px] flex h-9 animate-in items-center gap-1.5 rounded-full bg-lime/14 px-3.5 text-[14px] font-bold text-lime [animation-delay:.52s]"><Fire weight="fill" />{n > 1 ? L({ en: `${n} days in a row, books closed on time`, hi: `लगातार ${n} दिन, हिसाब समय पर बंद`, hinglish: `Lagataar ${n} din, hisaab time par band` }) : L({ en: 'First day closed. Keep it going!', hi: 'पहला दिन बंद। ऐसे ही चलाइए!', hinglish: 'Pehla din band. Aise hi chalaiye!' })}</span>}
+      {n > 0 && <span className="mt-[18px] flex h-9 animate-in items-center gap-1.5 rounded-full bg-lime/14 px-3.5 text-[0.875rem] font-bold text-lime [animation-delay:.52s]"><Fire weight="fill" />{n > 1 ? L({ en: `${n} days in a row, books closed on time`, hi: `लगातार ${n} दिन, हिसाब समय पर बंद`, hinglish: `Lagataar ${n} din, hisaab time par band` }) : L({ en: 'First day closed. Keep it going!', hi: 'पहला दिन बंद। ऐसे ही चलाइए!', hinglish: 'Pehla din band. Aise hi chalaiye!' })}</span>}
       <div className="fixed inset-x-0 bottom-[max(22px,env(safe-area-inset-bottom))] mx-auto grid max-w-[480px] grid-cols-[60px_1fr] gap-2.5 px-4">
-        <button type="button" aria-label={t('shareWA')} onClick={() => app.share(summary)} className="grid h-[60px] place-items-center rounded-full border-0 bg-white/10 text-[21px] text-white"><ShareNetwork weight="duotone" /></button>
+        <button type="button" aria-label={t('shareWA')} onClick={() => app.share(summary)} className="grid h-[60px] place-items-center rounded-full border-0 bg-white/10 text-[1.3125rem] text-white"><ShareNetwork weight="duotone" /></button>
         <PrimaryButton tone="lime" className="h-[60px]" onClick={() => app.go('home')}>{t('done')}</PrimaryButton>
       </div>
     </div>
@@ -768,8 +781,8 @@ export function Settings({ app }) {
     const As = onClick ? 'button' : 'div';
     return (
       <As type={onClick ? 'button' : undefined} onClick={onClick} className="flex w-full items-center gap-3 border-0 bg-transparent py-[13px] text-left">
-        <span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[17px] text-forest"><I weight="duotone" /></span>
-        <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[16px] font-semibold">{title}</span>{sub && <span className="text-[13px] text-sub">{sub}</span>}</span>
+        <span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[1.0625rem] text-forest"><I weight="duotone" /></span>
+        <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[1rem] font-semibold">{title}</span>{sub && <span className="text-[0.8125rem] text-sub">{sub}</span>}</span>
         {right}{onClick && <CaretRight weight="bold" className="shrink-0 text-faint" />}
       </As>
     );
@@ -779,11 +792,11 @@ export function Settings({ app }) {
     <div className="animate-in pb-6">
       <TopBar title={t('settings')} onBack={() => app.go('home')} back={t('close')} />
       <div className="mx-4 mt-4 flex items-center gap-3.5 rounded-[28px] bg-white p-[18px]">
-        <span className="grid size-[60px] shrink-0 place-items-center rounded-[20px] bg-forest text-[22px] font-extrabold text-lime">{initials(app.shop || t('myShop'))}</span>
+        <span className="grid size-[60px] shrink-0 place-items-center rounded-[20px] bg-forest text-[1.375rem] font-extrabold text-lime">{initials(app.shop || t('myShop'))}</span>
         <label className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="text-[13px] text-sub">{t('shopName')}</span>
+          <span className="text-[0.8125rem] text-sub">{t('shopName')}</span>
           <input value={shop} onChange={(e) => setShop(e.target.value)} onBlur={saveShop} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder={t('myShop')}
-            className="min-w-0 border-0 bg-transparent p-0 text-[19px] font-extrabold tracking-[-.01em] outline-none" />
+            className="min-w-0 border-0 bg-transparent p-0 text-[1.1875rem] font-extrabold tracking-[-.01em] outline-none" />
         </label>
         <PencilSimple weight="duotone" className="text-sub" aria-hidden="true" />
       </div>
@@ -791,9 +804,9 @@ export function Settings({ app }) {
       <SectionLabel>{L({ en: 'Shop', hi: 'दुकान', hinglish: 'Dukaan' })}</SectionLabel>
       <Card className="py-0.5"><Rows>
         <div className="flex items-center gap-3 py-[13px]">
-          <span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[17px] text-forest"><DeviceMobile weight="duotone" /></span>
-          <label className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[16px] font-semibold">{t('deviceName')}</span>
-            <input value={device} onChange={(e) => { setDevice(e.target.value); store.set('device', e.target.value.trim()); }} placeholder={deviceName()} className="min-w-0 border-0 bg-transparent p-0 text-[13px] text-sub outline-none" /></label>
+          <span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[1.0625rem] text-forest"><DeviceMobile weight="duotone" /></span>
+          <label className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[1rem] font-semibold">{t('deviceName')}</span>
+            <input value={device} onChange={(e) => { setDevice(e.target.value); store.set('device', e.target.value.trim()); }} placeholder={deviceName()} className="min-w-0 border-0 bg-transparent p-0 text-[0.8125rem] text-sub outline-none" /></label>
         </div>
         <Row icon={UsersThree} title={t('otherPhone')} sub={L({ en: 'One book with family or staff', hi: 'परिवार या स्टाफ़ के साथ एक ही बही', hinglish: 'Parivaar ya staff ke saath ek hi bahi' })} onClick={() => app.openSheet('otherPhone')} />
         <Row icon={Tag} title={L({ en: 'Customers and items', hi: 'ग्राहक और सामान', hinglish: 'Grahak aur samaan' })} sub={L({ en: `${app.data.customers.length} customers · ${app.data.products.length} items`, hi: `${app.data.customers.length} ग्राहक · ${app.data.products.length} सामान`, hinglish: `${app.data.customers.length} grahak · ${app.data.products.length} items` })} onClick={() => app.go('khata')} />
@@ -802,11 +815,11 @@ export function Settings({ app }) {
       <SectionLabel>{L({ en: 'App', hi: 'ऐप', hinglish: 'App' })}</SectionLabel>
       <Card className="py-0.5"><Rows>
         <div className="flex flex-col gap-2.5 py-[13px]">
-          <span className="flex items-center gap-3"><span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[17px] text-forest"><Translate weight="duotone" /></span><span className="text-[16px] font-semibold">{t('language')}</span></span>
+          <span className="flex items-center gap-3"><span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[1.0625rem] text-forest"><Translate weight="duotone" /></span><span className="text-[1rem] font-semibold">{t('language')}</span></span>
           <Segmented className="mx-0" value={app.lang} onChange={app.setLang} label={t('language')} options={LANGS.map((l) => [l.id, l.label])} />
         </div>
         <div className="flex flex-col gap-2.5 py-[13px]">
-          <span className="flex items-center gap-3"><span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[17px] text-forest"><HandTap weight="duotone" /></span><span className="flex flex-col leading-tight"><span className="text-[16px] font-semibold">{t('modeQ')}</span><span className="text-[13px] text-sub">{t('modeHint')}</span></span></span>
+          <span className="flex items-center gap-3"><span className="grid size-[38px] shrink-0 place-items-center rounded-xl bg-paper text-[1.0625rem] text-forest"><HandTap weight="duotone" /></span><span className="flex flex-col leading-tight"><span className="text-[1rem] font-semibold">{t('modeQ')}</span><span className="text-[0.8125rem] text-sub">{t('modeHint')}</span></span></span>
           <Segmented className="mx-0" value={app.mode} onChange={app.setMode} label={t('modeQ')} options={[['voice', t('voiceMode')], ['touch', t('touchMode')]]} />
         </div>
         <Row icon={SpeakerHigh} title={L({ en: 'Munshi speaks back', hi: 'मुंशी बोलकर बताए', hinglish: 'Munshi bolkar bataye' })} sub={L({ en: 'Hear what was saved', hi: 'क्या लिखा, सुनिए', hinglish: 'Kya likha, suniye' })} right={<Switch checked={!app.muted} onChange={() => app.toggleMute()} label={t('sound')} />} />
@@ -828,7 +841,7 @@ export function Settings({ app }) {
       </Rows></Card>
 
       {config?.allow_reset && (
-        <button type="button" onClick={reset} className={cx('mx-4 mt-4 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-0 text-[16px] font-bold', confirmReset ? 'bg-udh text-white' : 'bg-udh-tint text-udh-ink')}>
+        <button type="button" onClick={reset} className={cx('mx-4 mt-4 flex h-14 w-[calc(100%-32px)] items-center justify-center gap-2 rounded-full border-0 text-[1rem] font-bold', confirmReset ? 'bg-udh text-white' : 'bg-udh-tint text-udh-ink')}>
           <ArrowCounterClockwise weight="bold" />{confirmReset ? L({ en: 'Tap again: all entries go, sample data comes back', hi: 'फिर दबाइए: सब एंट्री हटेंगी', hinglish: 'Phir dabaiye: sab entries hategi' }) : t('resetDemo')}
         </button>
       )}
