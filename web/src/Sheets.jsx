@@ -35,7 +35,7 @@ function Chips({ value, onChange, options, label }) {
 function AmountLine({ value, label }) {
   return (
     <div className="flex items-baseline gap-1 border-b-2 border-forest pb-1.5" aria-label={label} aria-live="polite">
-      <span className="text-[1.625rem] font-bold text-sub">₹</span>
+      <span className="text-[1.75rem] font-bold text-sub">₹</span>
       <span className="num text-[2.75rem] font-extrabold tracking-[-.04em]">{Number(value || 0).toLocaleString('en-IN')}</span>
     </div>
   );
@@ -70,7 +70,7 @@ function CustomerList({ app, value, onPick, limit = 6 }) {
         {list.map((c) => (
           <button key={c.id} type="button" aria-pressed={value === c.id} onClick={() => onPick(c)} className={cx('flex w-full items-center gap-3 border-0 bg-transparent py-2.5 text-left', value === c.id && 'rounded-[16px] bg-lime-soft px-2')}>
             <Avatar name={c.name} size={40} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="truncate text-[1rem] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[0.8125rem] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
+            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="truncate text-[1rem] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[0.875rem] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
             {value === c.id ? <Check weight="bold" className="text-cash-ink" /> : <CaretRight weight="bold" className="text-faint" />}
           </button>
         ))}
@@ -196,7 +196,7 @@ function EntryForm({ app, payload = {}, close }) {
       <Title sub={payload.corrects ? L({ en: 'The original stays in the record', hi: 'मूल एंट्री रिकॉर्ड में रहेगी', hinglish: 'Original entry record mein rahegi' }) : null}>{title}</Title>
       <Chips value={type} onChange={setType} label={L({ en: 'What happened', hi: 'क्या हुआ', hinglish: 'Kya hua' })} options={FORM_TYPES.map((ty) => [ty, ty === 'cash_sale' ? L({ en: 'Sale', hi: 'बिक्री', hinglish: 'Sale' }) : ty === 'credit_sale' ? L(PM.udhaar.l) : L(KIND[kindOf({ type: ty })].l)])} />
       <label className="flex items-baseline gap-1 border-b-2 border-forest pb-1.5 focus-within:border-cash">
-        <span className="text-[1.625rem] font-bold text-sub">₹</span>
+        <span className="text-[1.75rem] font-bold text-sub">₹</span>
         <input autoFocus value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" aria-label={t('amount')} placeholder="0" onKeyDown={(e) => e.key === 'Enter' && submit()}
           className="num min-w-0 flex-1 border-0 bg-transparent text-[2.75rem] font-extrabold tracking-[-.04em] outline-none" />
       </label>
@@ -218,7 +218,7 @@ function EntryForm({ app, payload = {}, close }) {
       {type === 'expense' && <div className="flex flex-col gap-2"><Label>{t('category')}</Label><Chips value={category} onChange={setCategory} label={t('category')} options={Object.keys(CATEGORY).filter((k) => k !== 'stock').map((k) => [k, L(CATEGORY[k])])} /></div>}
       {type === 'stock_purchase' && <div className="flex flex-col gap-2"><Label htmlFor="ef-sup">{t('supplier')}</Label><input id="ef-sup" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Sharma Traders" className={inputCls} /></div>}
       <div className="flex flex-col gap-2"><Label htmlFor="ef-date">{t('date')}</Label><input id="ef-date" type="date" max={istToday()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} /></div>
-      {err && <p role="alert" className="m-0 rounded-[18px] bg-udh-tint px-4 py-3 text-[0.875rem] font-semibold text-udh-deep">{err}</p>}
+      {err && <p role="alert" className="m-0 rounded-[18px] bg-err-tint px-4 py-3 text-[0.875rem] font-semibold text-err">{err}</p>}
       <PrimaryButton disabled={!valid || busy} onClick={submit}><Check weight="bold" />{t('save')}</PrimaryButton>
     </Sheet>
   );
@@ -228,6 +228,10 @@ function EntryForm({ app, payload = {}, close }) {
 function TxnSheet({ app, payload: x, close }) {
   const { t, L } = app;
   const [busy, setBusy] = useState(false);
+  const [pricing, setPricing] = useState(null); // the bill line being re-priced
+  const [price, setPrice] = useState('');
+  // the counter list keeps its row in step with what is changed here
+  const changed = (tx) => x.onChanged?.(tx);
   const k = kindOf(x);
   const m = KIND[k];
   const canChange = live(x) && x.type !== 'reversal';
@@ -239,6 +243,7 @@ function TxnSheet({ app, payload: x, close }) {
     setBusy(true);
     try {
       await api(`/api/transactions/${x.id}/reverse`, { method: 'POST', body: { request_id: rid(), reason: 'Reversed from entries' } });
+      changed({ ...x, reversed: true, reversed_by_id: true });
       close(); await app.refresh();
       app.showToastUndo(L({ en: `Entry removed · ${R(x.amount_paise)}`, hi: `एंट्री हटाई · ${R(x.amount_paise)}`, hinglish: `Entry hatai · ${R(x.amount_paise)}` }), async () => {
         try {
@@ -257,9 +262,24 @@ function TxnSheet({ app, payload: x, close }) {
     if (!canChange || to === pay) return;
     if (to === 'udhaar' || pay === 'udhaar') { close(); app.openSheet('entry', { type: to === 'udhaar' ? 'credit_sale' : 'cash_sale', mode: to, amount: x.amount_paise / 100, customerId: x.customer_id || '', date: x.business_date, corrects: x.id }); return; }
     try {
-      await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Payment mode', changes: { payment_mode: to } } });
+      const res = await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Payment mode', changes: { payment_mode: to } } });
+      changed(res.transaction);
       close(); app.showToast(L({ en: `Changed to ${L(PM[to].l)}`, hi: `${L(PM[to].l)} में बदला`, hinglish: `${L(PM[to].l)} mein badla` })); await app.refresh();
     } catch (e) { app.showToast(e.message, true); }
+  }
+  // Wrong price heard? Fix one line; the bill total follows when every line has a price.
+  async function setLinePrice(n) {
+    const v = Number(price);
+    if (!(v > 0)) return;
+    const items = lines.map((i, k) => ({ product_id: i.product_id, name: i.name, quantity: i.quantity, unit: i.unit, rate: null, amount: k === n ? v : i.amount }));
+    const all = items.every((i) => i.amount != null);
+    const amount = items.length === 1 ? v : all ? Math.round(items.reduce((a, i) => a + i.amount, 0) * 100) / 100 : x.amount_paise / 100;
+    setBusy(true);
+    try {
+      const res = await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Item price', changes: { items, amount } } });
+      changed(res.transaction);
+      close(); app.showToast(L({ en: `Price changed · total ${R(res.transaction.amount_paise)}`, hi: `दाम बदला · कुल ${R(res.transaction.amount_paise)}`, hinglish: `Daam badla · total ${R(res.transaction.amount_paise)}` })); await app.refresh();
+    } catch (e) { app.showToast(e.message, true); setBusy(false); }
   }
   const shareText = [app.shop || t('myShop'), `${t('bill')} ${billNo(x.bill_no)} · ${shortDate(x.business_date, 'long')}`,
     ...lines.map((i) => `${itemsLine([i], 1)}${i.amount != null ? ` — ${inrR(i.amount)}` : ''}`), `${L(m.l)}: ${inr(x.amount_paise)}`, x.customer_name].filter(Boolean).join('\n');
@@ -277,7 +297,26 @@ function TxnSheet({ app, payload: x, close }) {
         <div className="rounded-[20px] bg-chip px-3.5 py-1 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-line-2">
           {lines.map((i, n) => {
             const a = i.amount_paise ?? (i.amount != null ? Math.round(i.amount * 100) : null);
-            return <div key={n} className="flex justify-between py-2.5 text-[0.9375rem]"><span className="font-semibold">{(i.name || '').split(' (')[0]}{i.quantity != null && <span className="font-medium text-sub"> · {+Number(i.quantity).toFixed(2)} {i.unit || ''}</span>}</span><span className="num font-bold">{a != null ? inr(a) : '—'}</span></div>;
+            const nm = (i.name || '').split(' (')[0];
+            const row = <><span className="font-semibold">{nm}{i.quantity != null && <span className="font-medium text-sub"> · {+Number(i.quantity).toFixed(2)} {i.unit || ''}</span>}</span><span className="num flex items-center gap-1.5 font-bold">{a != null ? inr(a) : <span className="text-sub">{L({ en: 'price?', hi: 'दाम?', hinglish: 'daam?' })}</span>}{canChange && <PencilSimple weight="bold" className="text-[0.875rem] text-sub" />}</span></>;
+            if (!canChange || !x.type?.endsWith('sale')) return <div key={n} className="flex justify-between py-2.5 text-[0.9375rem]">{row}</div>;
+            return (
+              <div key={n} className="py-1">
+                <button type="button" aria-expanded={pricing === n} onClick={() => { setPricing(pricing === n ? null : n); setPrice(a != null ? String(a / 100) : ''); }}
+                  aria-label={L({ en: `Change price of ${nm}`, hi: `${nm} का दाम बदलें`, hinglish: `${nm} ka daam badlein` })}
+                  className="flex w-full justify-between gap-3 border-0 bg-transparent px-0 py-1.5 text-left text-[0.9375rem] text-ink">{row}</button>
+                {pricing === n && (
+                  <div className="flex gap-2 pt-1 pb-1.5">
+                    <label className="flex h-12 min-w-0 flex-1 items-center gap-1 rounded-full bg-white px-4 focus-within:outline-3 focus-within:outline-cash">
+                      <span className="font-bold text-sub">₹</span>
+                      <input autoFocus onFocus={(e) => e.target.select()} value={price} onChange={(e) => setPrice(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && setLinePrice(n)} inputMode="decimal"
+                        aria-label={L({ en: `Price of ${nm}`, hi: `${nm} का दाम`, hinglish: `${nm} ka daam` })} className="num min-w-0 flex-1 border-0 bg-transparent text-[1rem] outline-none" />
+                    </label>
+                    <button type="button" disabled={busy} onClick={() => setLinePrice(n)} className="h-12 rounded-full border-0 bg-forest px-5 text-[1rem] font-bold text-lime">{L({ en: 'Save', hi: 'सेव', hinglish: 'Save' })}</button>
+                  </div>
+                )}
+              </div>
+            );
           })}
         </div>
       )}
@@ -295,7 +334,7 @@ function TxnSheet({ app, payload: x, close }) {
               );
             })}
           </div>
-          <span className="-mt-1.5 text-[0.8125rem] text-sub">{!canChange ? L(KIND.rev.l) : pay === 'udhaar' ? L({ en: `On ${x.customer_name}'s khata`, hi: `${x.customer_name} के खाते में`, hinglish: `${x.customer_name} ke khate mein` }) : L({ en: 'Wrong mode? Tap the right one.', hi: 'गलत? सही वाला दबाइए।', hinglish: 'Galat? Sahi wala dabaiye.' })}</span>
+          <span className="-mt-1.5 text-[0.875rem] text-sub">{!canChange ? L(KIND.rev.l) : pay === 'udhaar' ? L({ en: `On ${x.customer_name}'s khata`, hi: `${x.customer_name} के खाते में`, hinglish: `${x.customer_name} ke khate mein` }) : L({ en: 'Wrong mode? Tap the right one.', hi: 'गलत? सही वाला दबाइए।', hinglish: 'Galat? Sahi wala dabaiye.' })}</span>
         </>
       ) : x.type === 'expense' ? <span className="text-[0.9375rem] font-semibold">{L(CATEGORY[x.category] || CATEGORY.other)}</span> : null}
       {x.transcript && (
@@ -313,7 +352,7 @@ function TxnSheet({ app, payload: x, close }) {
         {canChange && <PrimaryButton tone="danger" className="h-14 text-[1rem]" disabled={busy} onClick={reverse}><Trash weight="duotone" />{L({ en: 'Delete', hi: 'हटाएँ', hinglish: 'Hatayein' })}</PrimaryButton>}
         <PrimaryButton className="h-14 text-[1rem]" onClick={close}>{t('done')}</PrimaryButton>
       </div>
-      {canChange && <p className="m-0 text-center text-[0.75rem] text-sub">{L({ en: 'Deleting keeps the original in the record and adds a reversal.', hi: 'हटाने पर मूल एंट्री रिकॉर्ड में रहती है।', hinglish: 'Hatane par original entry record mein rehti hai.' })}</p>}
+      {canChange && <p className="m-0 text-center text-[0.8125rem] text-sub">{L({ en: 'Deleting keeps the original in the record and adds a reversal.', hi: 'हटाने पर मूल एंट्री रिकॉर्ड में रहती है।', hinglish: 'Hatane par original entry record mein rehti hai.' })}</p>}
     </Sheet>
   );
 }

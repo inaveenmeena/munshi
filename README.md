@@ -19,7 +19,7 @@ docker compose up --build
 # open http://localhost:3000
 ```
 
-No API keys or `.env` needed: the app starts, shows its main screen, and the full ledger works on the built-in rules engine. Features that need a key say so in Settings ("key not set"). A GitHub Action runs this exact check on every push.
+No API keys or `.env` needed: the app starts, shows its main screen, and the full ledger works on Samajh, the built-in rules engine. Features that need a key say so in Settings ("key not set"). A GitHub Action runs this exact check on every push.
 
 To use live Sarvam speech and Claude, copy `.env.example` to `.env` and fill in the keys.
 
@@ -62,7 +62,7 @@ mic ──► speech-to-text ──► understand ──► slip on screen ─�
           or browser speech    + Claude Haiku      Sarvam bulbul:v4-flash
 ```
 
-- **Understanding.** The rules engine (`server/nlu/`) reads every sentence. If it is certain (amount heard, known customer, nothing ambiguous), the slip appears at once. Questions and unclear entries go to **Claude Haiku** with strict tool schemas and read-only ledger tools. A checker then confirms that every amount was actually heard and every customer exists. If Claude is unavailable, the rules answer alone.
+- **Understanding.** Samajh, the rules engine (`server/nlu/`), reads every sentence. If it is certain (amount heard, known customer, nothing ambiguous), the slip appears at once. Questions and unclear entries go to **Claude Haiku** with strict tool schemas and read-only ledger tools. A checker then confirms that every amount was actually heard and every customer exists. If Claude is unavailable, the rules answer alone.
 - **Ledger.** All money maths is plain SQL on integer paise. No number on screen comes from an LLM.
 - **Voice.** Replies stream from Sarvam as MP3 in Munshi's voice (`vipul_hi_social`, pace 1.3) and start playing in about 0.3–0.6 s. Without a key, the browser's own voice is used.
 - **Speed.** A clear entry shows its slip instantly, and Munshi starts speaking in about 0.5 s. Questions take about 3 s.
@@ -122,7 +122,7 @@ server/
   index.js          HTTP server + JSON API (no framework)
   ledger.js         accounting rules, reversals, reports (source of truth)
   db.js             SQLite schema + labelled sample data
-  nlu/              Devanagari→Roman, Indian number words, intents & entities
+  nlu/              Samajh: Devanagari→Roman, Indian number words, intents & entities
   understand.js     rules first, Claude Haiku when needed, live balances
   brain.js          Claude Haiku tools + the checker for its proposals
   answers.js        question → answer (hi / Hinglish / en) from ledger queries

@@ -14,14 +14,22 @@
     "dev:web": "vite",
     "pretest": "vite build --logLevel error",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "icons": "python3 scripts/make-mascot.py"
+    "icons": "python3 scripts/make-mascot.py",
+    "synth": "node scripts/synth/generate.js",
+    "synth:score": "node --disable-warning=ExperimentalWarning scripts/synth/score.js",
+    "synth:stress": "node --disable-warning=ExperimentalWarning scripts/synth/stress.js",
+    "synth:fresh": "node --disable-warning=ExperimentalWarning scripts/synth/score.js --dir test/fixtures --split samajh-fresh",
+    "synth:roundtrip": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/synth/roundtrip.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
-    "sarvamai": "^1.1.23"
+    "sarvamai": "^1.1.23",
+    "ws": "^8.23.1"
   },
   "license": "MIT",
   "devDependencies": {
+    "@fontsource/mukta": "5.3.1",
+    "@fontsource/noto-sans-tamil": "5.3.1",
     "@phosphor-icons/react": "^2.1.10",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^4.7.0",

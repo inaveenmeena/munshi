@@ -98,7 +98,60 @@ export function customerHistory(db, customerId) {
 // ---------------------------------------------------------------- products
 
 export function listProducts(db) {
-  return db.prepare('SELECT * FROM products ORDER BY name').all().map(hydrateProduct);
+  const prices = learnedPrices(db);
+  return db.prepare('SELECT * FROM products ORDER BY name').all().map((p) => ({ ...hydrateProduct(p), price: prices.get(p.id) ?? null }));
+}
+
+// Price per unit, from the recent sales that name the item with a quantity and an amount
+// (or a one-piece item sold for an amount: "Maggi 14"). Learned, never typed in:
+// after one "Maggi 14", "do Maggi" is ₹28 without asking.
+const PER_PIECE = "('piece','packet','bottle','dabba')";
+export function learnedPrices(db) {
+  const rows = db.prepare(`
+    SELECT product_id, unit_paise, created_at FROM (
+      SELECT t.product_id, CAST(t.amount_paise AS REAL) / COALESCE(t.quantity, 1) AS unit_paise, t.created_at
+        FROM transactions t JOIN products p ON p.id = t.product_id
+       WHERE t.type IN ('cash_sale','credit_sale') AND t.reversed_by_id IS NULL
+         AND (t.quantity > 0 OR (t.quantity IS NULL AND p.unit IN ${PER_PIECE}))
+         AND NOT EXISTS (SELECT 1 FROM transaction_items i WHERE i.transaction_id = t.id)
+      UNION ALL
+      SELECT i.product_id, COALESCE(i.rate_paise, CAST(i.amount_paise AS REAL) / COALESCE(i.quantity, 1)), t.created_at
+        FROM transaction_items i JOIN transactions t ON t.id = i.transaction_id JOIN products p ON p.id = i.product_id
+       WHERE t.type IN ('cash_sale','credit_sale') AND t.reversed_by_id IS NULL
+         AND (i.rate_paise IS NOT NULL OR (i.amount_paise IS NOT NULL AND (i.quantity > 0 OR (i.quantity IS NULL AND p.unit IN ${PER_PIECE}))))
+    ) ORDER BY created_at DESC`).all();
+  // the middle of the last five, so one misheard sale ("1 sabun" read as ₹1) does not set the price
+  const recent = new Map();
+  for (const r of rows) {
+    if (!(r.unit_paise > 0)) continue;
+    const list = recent.get(r.product_id) || [];
+    if (list.length < 5) recent.set(r.product_id, [...list, r.unit_paise]);
+  }
+  const out = new Map();
+  for (const [id, list] of recent) {
+    const s = [...list].sort((a, b) => a - b);
+    out.set(id, Math.round(s[Math.floor(s.length / 2)]) / 100);
+  }
+  return out;
+}
+
+/**
+ * The usual size of an entry of this kind (median of the last 200, rupees), or null with fewer
+ * than `min` to go on. Expenses are compared within their category (rent is not tea).
+ */
+export function typicalAmount(db, type, category = null, min = 8) {
+  const rows = db.prepare(`SELECT amount_paise FROM transactions
+     WHERE type = ? AND reversed_by_id IS NULL AND amount_paise > 0 AND (? IS NULL OR category = ?)
+     ORDER BY created_at DESC LIMIT 200`).all(type, category, category).map((r) => r.amount_paise).sort((a, b) => a - b);
+  if (rows.length < min) return null;
+  return rows[Math.floor(rows.length / 2)] / 100;
+}
+
+/** Cash, unless most recent sales were UPI: the guess used when a sale says nothing about paying. */
+export function usualPayMode(db) {
+  const r = db.prepare(`SELECT SUM(payment_mode='upi') AS upi, COUNT(*) AS n FROM (
+    SELECT payment_mode FROM transactions WHERE type='cash_sale' AND reversed_by_id IS NULL ORDER BY created_at DESC LIMIT 40)`).get();
+  return r.n >= 5 && r.upi / r.n >= 0.6 ? 'upi' : 'cash';
 }
 
 function hydrateProduct(p) {
@@ -428,7 +481,8 @@ export function correctTransaction(db, id, changes, { request_id, reason } = {})
     note: orig.note, transcript: orig.transcript, source: orig.source, business_date: orig.business_date,
     supplier: orig.supplier, due_date: orig.due_date, device: orig.device, language: orig.language, confidence: orig.confidence,
     rate: orig.rate_paise == null ? undefined : orig.rate_paise / 100,
-    items: origItems.length > 1 ? origItems.map((i) => ({ product_id: i.product_id, name: i.name, quantity: i.quantity, unit: i.unit, rate: i.rate, amount: i.amount })) : undefined,
+    // one line with no product ("Bournvita", not in the list yet) keeps its name through the change
+    items: origItems.length > 1 || (origItems.length === 1 && !orig.product_id) ? origItems.map((i) => ({ product_id: i.product_id, name: i.name, quantity: i.quantity, unit: i.unit, rate: i.rate, amount: i.amount })) : undefined,
     ...changes,
   };
   if (changes.amount != null) {

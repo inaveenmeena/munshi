@@ -1,6 +1,6 @@
 // Glue between speech text and the ledger.
 //   Key set:  Claude Haiku reads the sentence (server/brain.js), the rules check it.
-//   No key / API down: the rules engine alone (server/nlu/parse.js).
+//   No key / API down: Samajh, the rules engine, alone (server/nlu/parse.js).
 // Either way the result is a proposal or an answer; nothing is written here.
 
 import * as L from './ledger.js';
@@ -9,8 +9,21 @@ import { answerQuery } from './answers.js';
 import { brain, llmConfigured } from './brain.js';
 import { istDate } from './time.js';
 
+// What the rules settle on their own, without waiting 2-3 s for Haiku: an entry whose only
+// open point is one the slip asks with a tap or a number pad (a sale's amount when the item
+// has no price yet), or a stock change with an item and a count.
+const ASK_ONLY = new Set(['mode_unclear']);
+const PRICE_ASK = new Set(['amount_missing', 'item_price_missing', 'bill_total_missing']);
+const settled = (p) => {
+  if (p.type === 'stock_add' || p.type === 'stock_set') return !!p.product && p.quantity != null;
+  if (!p.type) return false;
+  const priceAsk = p.type === 'cash_sale' && (p.product || p.items?.length);
+  if (p.amount == null && !priceAsk) return false;
+  return (p.issues || []).every((i) => !i.blocking || ASK_ONLY.has(i.code) || (priceAsk && PRICE_ASK.has(i.code)));
+};
+
 export async function understand(db, { text, context = {}, today = istDate(), useLlm = true }) {
-  const env = { customers: L.listCustomers(db), products: L.listProducts(db), context, today };
+  const env = { customers: L.listCustomers(db), products: L.listProducts(db), context, today, payDefault: L.usualPayMode(db) };
   const rules = parseUtterance(text, env);
 
   // Short control words and slip answers are handled instantly by the rules (no API cost).
@@ -19,13 +32,16 @@ export async function understand(db, { text, context = {}, today = istDate(), us
   // no ambiguity) is shown at once; Haiku agreed on all such phrases in our eval and only adds
   // ~2-3 s. Anything unclear, and every question, still goes to Haiku.
   const certain = rules.kind === 'proposals' && rules.proposals.length > 0 && rules.proposals.every(
-    (p) => p.amount != null && !(p.issues || []).length && (!p.customer || ['matched', 'none'].includes(p.customer.status)),
+    (p) => settled(p) && (!p.customer || ['matched', 'none'].includes(p.customer.status)),
   );
   if (!quick && !certain && useLlm && llmConfigured()) {
     const t0 = Date.now();
     try {
       const ai = await brain(db, { text, context, today, rules });
-      if (ai) {
+      // A clarify is a spoken question with no buttons. When the rules already hold a full
+      // slip (type and amount known), show that instead: the slip asks with one tap.
+      const slipReady = rules.kind === 'proposals' && rules.proposals.length > 0 && rules.proposals.every(settled);
+      if (ai && !(ai.kind === 'clarify' && slipReady)) {
         if (ai.kind === 'proposals') ai.proposals = ai.proposals.map((p) => enrich(db, p));
         return { raw: text, ...ai, ms: Date.now() - t0 };
       }
@@ -79,5 +95,61 @@ export function enrich(db, p) {
     const prod = L.listProducts(db).find((x) => x.id === p.product.id);
     if (prod) out.product = { ...p.product, quantity_now: prod.quantity };
   }
+  const odd = unusualAmount(db, out);
+  if (odd) out.issues.push(odd);
   return out;
+}
+
+const inr = (n) => '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const SALES = new Set(['cash_sale', 'credit_sale']);
+
+/**
+ * A wrong amount is the costliest mistake, and speech-to-text makes them ("सत्तर" heard as ₹17,
+ * "900" as 9000). Before saving, compare the amount with what this shop knows:
+ *  1. an item with a learned price: 5 Maggi at ₹14 is about ₹70, so ₹17 is asked about;
+ *  2. otherwise the usual size of this kind of entry: ₹8,299 for an expense that is usually ₹300.
+ * The card then asks, with the amount heard and the likely one as one-tap answers.
+ */
+export function unusualAmount(db, p) {
+  if (p.amount == null || !(p.amount > 0) || (p.issues || []).some((i) => i.field === 'amount')) return null;
+  const ask = (likely, why) => ({
+    field: 'amount', code: 'amount_unusual', blocking: true,
+    options: [p.amount, ...(likely != null && Math.round(likely) !== Math.round(p.amount) ? [Math.round(likely)] : [])],
+    message: why,
+  });
+  // 1. against the item's learned price
+  if (SALES.has(p.type) && p.product?.id && !p.items?.length) {
+    const prod = L.listProducts(db).find((x) => x.id === p.product.id);
+    const q = p.quantity ?? 1;
+    if (prod?.price && q > 0) {
+      const expected = prod.price * q;
+      const ratio = p.amount / expected;
+      if ((ratio < 0.4 || ratio > 2.5) && Math.abs(p.amount - expected) >= 20) {
+        const name = String(prod.name).split(' (')[0];
+        return ask(expected, {
+          hi: `${q} ${name} के ${inr(p.amount)}? आम तौर पर लगभग ${inr(expected)} (${inr(prod.price)} एक)। सही रकम बताइए।`,
+          hinglish: `${q} ${name} ke ${inr(p.amount)}? Aam taur par lagbhag ${inr(expected)} (${inr(prod.price)} ek). Sahi amount bataiye.`,
+          en: `${inr(p.amount)} for ${q} ${name}? Usually about ${inr(expected)} (${inr(prod.price)} each). Which is right?`,
+        });
+      }
+    }
+    return null;
+  }
+  // 2. against the usual size of this kind of entry
+  if (p.product || p.items?.length || p.type === 'collection') return null; // collections are checked against the balance
+  if (!['cash_sale', 'credit_sale', 'expense', 'stock_purchase'].includes(p.type) || p.amount < 2000) return null;
+  // an expense with a category is compared only with its own kind: monthly bills (rent, bijli)
+  // count after three of them, and the first rent is never held against a month of chai
+  const usual = p.type === 'expense' && p.category && p.category !== 'other'
+    ? L.typicalAmount(db, p.type, p.category, 3) : L.typicalAmount(db, p.type);
+  if (!usual || p.amount <= usual * 10) return null;
+  // a likely slip: one zero too many (900 -> 9000) or a stray first digit (299 -> 8299)
+  const near = (v) => v >= usual / 4 && v <= usual * 4;
+  const extraZero = p.amount % 10 === 0 ? [p.amount / 10] : [];
+  const slips = [...extraZero, Number(String(Math.round(p.amount)).slice(1))].filter((v) => v > 0 && near(v));
+  return ask(slips[0] ?? null, {
+    hi: `${inr(p.amount)}? यह आम से बहुत ज़्यादा है (आम तौर पर ${inr(usual)})। सही रकम बताइए।`,
+    hinglish: `${inr(p.amount)}? Ye aam se bahut zyada hai (aam taur par ${inr(usual)}). Sahi amount bataiye.`,
+    en: `${inr(p.amount)}? That is far more than usual (about ${inr(usual)}). Which is right?`,
+  });
 }

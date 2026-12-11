@@ -2,12 +2,39 @@
 // hi (Devanagari Hindi), hinglish (Roman Hindi), en, ta (Tamil).
 // Server answers arrive as { hi, hinglish, en }; Tamil falls back to English.
 
+// Order = how often a kirana owner picks it. `sample` shows each register in its own script.
 export const LANGS = [
-  { id: 'en', label: 'English', speech: 'en-IN' },
-  { id: 'hi', label: 'हिंदी', speech: 'hi-IN' },
-  { id: 'hinglish', label: 'Hinglish', speech: 'hi-IN' },
-  { id: 'ta', label: 'தமிழ்', speech: 'ta-IN' },
+  { id: 'hinglish', label: 'Hinglish', speech: 'hi-IN', sample: 'Aaj ki bikri ₹1,250 · Ramesh ka udhaar ₹300' },
+  { id: 'hi', label: 'हिंदी', speech: 'hi-IN', sample: 'आज की बिक्री ₹1,250 · रमेश का उधार ₹300' },
+  { id: 'en', label: 'English', speech: 'en-IN', sample: "Today's sales ₹1,250 · Ramesh owes ₹300" },
+  { id: 'ta', label: 'தமிழ்', speech: 'ta-IN', sample: 'இன்றைய விற்பனை ₹1,250' },
 ];
+
+/**
+ * First-run language, before the shopkeeper picks one. A phone set to Hindi or Tamil reads
+ * that script. Most Indian phones are set to English (India) while the owner speaks and texts
+ * Hinglish, so everyone else gets Hinglish (a laptop too: the shop's own words come first).
+ */
+export function defaultLang(nav = typeof navigator === 'undefined' ? {} : navigator) {
+  const tags = (nav.languages?.length ? nav.languages : [nav.language || '']).map((x) => String(x).toLowerCase());
+  const first = tags[0] || '';
+  if (first.startsWith('hi')) return 'hi';
+  if (first.startsWith('ta')) return 'ta';
+  return 'hinglish'; // how shopkeepers talk and type, on a phone or a laptop
+}
+
+/**
+ * How the shopkeeper talks, separate from what they read. An English screen does not mean
+ * English speech: most owners who read English still talk Hinglish, and an en-IN recogniser
+ * turns "do sau ka saman becha" into nonsense. So speech defaults to Hindi/Hinglish unless
+ * the screen is Tamil, and can be changed on its own in Settings.
+ */
+export const SPEECH = [
+  { id: 'hi-IN', label: { en: 'Hindi', hi: 'हिंदी', hinglish: 'Hindi', ta: 'Hindi' } }, // also hears Hinglish
+  { id: 'en-IN', label: { en: 'English', hi: 'English', hinglish: 'English', ta: 'English' } },
+  { id: 'ta-IN', label: { en: 'Tamil', hi: 'तमिल', hinglish: 'Tamil', ta: 'தமிழ்' } },
+];
+export const defaultSpeech = (lang) => (lang === 'ta' ? 'ta-IN' : 'hi-IN');
 
 const s = (hi, hinglish, en, ta) => ({ hi, hinglish, en, ta });
 
@@ -203,7 +230,7 @@ export const TYPE = {
   stock_purchase: s('माल ख़रीद', 'Maal kharid', 'Stock bought', 'சரக்கு வாங்கியது'),
   stock_add: s('माल आया', 'Maal aaya', 'Stock arrived', 'சரக்கு வந்தது'),
   stock_set: s('माल गिनती', 'Maal ginti', 'Stock count', 'சரக்கு எண்ணிக்கை'),
-  reversal: s('वापसी एंट्री', 'Reversal entry', 'Reversal', 'திருப்பம்'),
+  reversal: s('गलत एंट्री हटाई', 'Galat entry hataayi', 'Wrong entry removed', 'தவறான பதிவு நீக்கப்பட்டது'),
   reverse: s('एंट्री वापस लें', 'Entry wapas lein', 'Reverse entry', 'பதிவை திருப்பு'),
   null: s('किस तरह की एंट्री?', 'Kis tarah ki entry?', 'Which kind of entry?', 'எந்த வகை?'),
 };

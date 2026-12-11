@@ -72,6 +72,17 @@ test('static files cannot escape public/ via an encoded sibling-folder path', as
   assert.equal(res.status, 403);
 });
 
+test('a price is learned from one sale: "do Maggi" is then ₹28 with no question', async () => {
+  const maggi = (await call('/api/products')).body.find((p) => p.name === 'Maggi');
+  const made = await call('/api/transactions', { request_id: 'req_price_learn_01', type: 'cash_sale', amount: 14, product_id: maggi.id, payment_mode: 'cash', source: 'voice' });
+  assert.equal(made.status, 201);
+  assert.equal((await call('/api/products')).body.find((p) => p.name === 'Maggi').price, 14);
+  const { body } = await call('/api/understand', { text: 'do Maggi' });
+  assert.equal(body.kind, 'proposals', JSON.stringify(body));
+  assert.equal(body.proposals[0].amount, 28);
+  assert.deepEqual(body.proposals[0].issues.filter((i) => i.blocking), []);
+});
+
 test('paid routes are rate-limited per visitor', async () => {
   const codes = [];
   for (let i = 0; i < 25; i++) codes.push((await call('/api/tts', { text: 'namaste' })).status);
@@ -98,4 +109,36 @@ test('writes from another website are refused', async () => {
   assert.equal(foreign.status, 403);
   const own = await fetch(base + '/api/transactions', { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ request_id: 'req_csrf_own_0001', type: 'cash_sale', amount: 10 }) });
   assert.equal(own.status, 201);
+});
+
+// Live speech stream (server/stream.js). Both refusals happen before any call to Sarvam.
+const streamReply = (headers) => new Promise(async (resolve, reject) => {
+  const { default: WebSocket } = await import('ws');
+  const ws = new WebSocket(base.replace('http', 'ws') + '/api/stt/stream?lang=hi-IN', { headers });
+  ws.on('message', (d) => resolve(JSON.parse(d.toString())));
+  ws.on('error', reject);
+});
+
+test('live speech stream says it is off when there is no Sarvam key', async () => {
+  const m = await streamReply({ origin: base });
+  assert.equal(m.type, 'error');
+  assert.match(m.message, /off/);
+});
+
+test('live speech stream refuses another website', async () => {
+  process.env.SARVAM_API_KEY = 'dummy-not-a-key'; // only so the origin check is reached
+  try {
+    const m = await streamReply({ origin: 'https://evil.example' });
+    assert.equal(m.type, 'error');
+    assert.match(m.message, /Munshi app/);
+  } finally {
+    delete process.env.SARVAM_API_KEY;
+  }
+});
+
+test('a noise loop in live speech is kept once, real repeats are not touched', async () => {
+  const { collapseRepeats } = await import('../server/stream.js');
+  assert.equal(collapseRepeats('मैं सो दैट इज अ ग्रेट इमेज दैट इज अ ग्रेट इमेज दैट इज अ ग्रेट इमेज दैट इज'), 'मैं सो दैट इज अ ग्रेट इमेज दैट इज');
+  assert.equal(collapseRepeats('do do kilo cheeni'), 'do do kilo cheeni');
+  assert.equal(collapseRepeats('haan haan haan 500 cash'), 'haan 500 cash');
 });

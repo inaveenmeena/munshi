@@ -25,6 +25,23 @@ export class SpeechError extends Error {
 
 export const sarvamConfigured = () => Boolean(process.env.SARVAM_API_KEY);
 
+// Words the recogniser should expect at this counter (Sarvam keyterms, max 50): the ledger words,
+// how people pay, then the shop's customers and items. Without them "Parle-G" comes back "पालेगी".
+const LEDGER_WORDS = ['udhaar', 'baaki', 'jama', 'galla', 'hisaab', 'UPI', 'Paytm', 'PhonePe', 'GPay', 'nakad'];
+export function shopKeyterms(customers = [], products = [], max = 50) {
+  const out = [];
+  const seen = new Set();
+  const add = (w) => {
+    const t = String(w || '').trim().slice(0, 64);
+    if (t && !seen.has(t.toLowerCase()) && out.length < max) { seen.add(t.toLowerCase()); out.push(t); }
+  };
+  LEDGER_WORDS.forEach(add);
+  // items first (few, and misheard most), then customers; a big customer list is cut at the cap
+  for (const p of products) add(String(p.name).split(' (')[0]);
+  for (const c of customers) add(c.name);
+  return out;
+}
+
 function key() {
   if (!sarvamConfigured()) throw new SpeechError('key_not_set', 'SARVAM_API_KEY not set — live Sarvam speech is off', 503);
   return process.env.SARVAM_API_KEY;

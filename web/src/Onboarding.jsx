@@ -44,8 +44,12 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
         <div role="radiogroup" aria-label="Language" className="flex flex-col gap-2.5">
           {LANGS.map((l) => (
             <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} onClick={() => setLang(l.id)}
-              className={cx('flex h-16 items-center justify-between rounded-[22px] border-0 px-5 text-[1.1875rem] font-bold', lang === l.id ? 'bg-forest text-lime' : 'bg-white text-ink shadow-card')}>
-              {l.label}{lang === l.id && <Check weight="bold" />}
+              className={cx('flex min-h-[72px] items-center justify-between gap-3 rounded-[22px] border-0 px-5 py-3 text-left', lang === l.id ? 'bg-forest text-lime' : 'bg-white text-ink shadow-card')}>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[1.25rem] font-bold">{l.label}</span>
+                <span lang={l.id === 'hinglish' ? 'hi-Latn' : l.id} className={cx('text-[0.875rem] font-medium', lang === l.id ? 'text-white/80' : 'text-sub')}>{l.sample}</span>
+              </span>
+              {lang === l.id && <Check weight="bold" className="shrink-0" />}
             </button>
           ))}
         </div>
@@ -64,7 +68,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
       sub: L({ en: 'Saved at once. Undo is one tap. Munshi asks only when unsure.', hi: 'तुरंत लिखा जाता है। Undo एक टैप। शक हो तभी पूछता है।', hinglish: 'Turant likha jaata hai. Undo ek tap. Shak ho tabhi poochta hai.' }),
       body: (
         <div className="flex flex-col gap-2.5">
-          {[[Microphone, 'var(--color-lime-soft)', 'var(--color-forest)', L({ en: '“2 kilo cheeni, 1 Maggi, UPI”', hi: '“2 किलो चीनी, 1 मैगी, UPI”', hinglish: '“2 kilo cheeni, 1 Maggi, UPI”' }), L({ en: 'Say the sale. Prices come from your list.', hi: 'बिक्री बोलिए। दाम आपकी सूची से।', hinglish: 'Sale boliye. Daam aapki list se.' })],
+          {[[Microphone, 'var(--color-lime-soft)', 'var(--color-forest)', L({ en: '“2 kilo cheeni, 1 Maggi, 110 rupaye, UPI”', hi: '“2 किलो चीनी, 1 मैगी, 110 रुपये, UPI”', hinglish: '“2 kilo cheeni, 1 Maggi, 110 rupaye, UPI”' }), L({ en: 'Say the items, the total and how they paid.', hi: 'सामान, कुल रकम और भुगतान बोलिए।', hinglish: 'Samaan, total aur payment boliye.' })],
             [Handshake, 'var(--color-udh-tint)', 'var(--color-udh-ink)', L({ en: 'Udhaar on the khata', hi: 'उधार खाते में', hinglish: 'Udhaar khate mein' }), L({ en: 'Who owes what, and a WhatsApp reminder.', hi: 'किसका कितना बाकी, और WhatsApp याद-दिहानी।', hinglish: 'Kiska kitna baaki, aur WhatsApp reminder.' })],
             [Calculator, 'var(--color-cash-tint)', 'var(--color-cash-ink)', L({ en: 'Close the day', hi: 'दिन बंद करें', hinglish: 'Din band karein' }), L({ en: 'Count the drawer, Munshi finds the gap.', hi: 'गल्ला गिनिए, अंतर मुंशी ढूँढेगा।', hinglish: 'Galla giniye, antar Munshi dhoondhega.' })],
             [Package, 'var(--color-paper)', 'var(--color-ink)', L({ en: 'Stock and order list', hi: 'माल और ऑर्डर सूची', hinglish: 'Stock aur order list' }), L({ en: 'What runs out soon, and what to buy.', hi: 'क्या ख़त्म होगा, क्या मँगाना है।', hinglish: 'Kya khatam hoga, kya mangana hai.' })]].map(([I, bg, fg, a, b]) => (
@@ -92,7 +96,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-[480px] flex-col bg-paper px-5 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
       <div className="flex items-center gap-3">
-        <button type="button" aria-label={L({ en: 'Back', hi: 'पीछे', hinglish: 'Peeche' })} onClick={() => setStep(step - 1)} className="grid size-11 place-items-center rounded-full border-0 bg-white text-[1.1875rem] shadow-card"><CaretLeft weight="bold" /></button>
+        <button type="button" aria-label={L({ en: 'Back', hi: 'पीछे', hinglish: 'Peeche' })} onClick={() => setStep(step - 1)} className="grid size-11 place-items-center rounded-full border-0 bg-white text-[1.25rem] shadow-card"><CaretLeft weight="bold" /></button>
         <div className="flex flex-1 gap-1.5" aria-label={`${step} / 4`}>{[1, 2, 3, 4].map((i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full transition-colors', i <= step ? 'bg-forest' : 'bg-line-2')} />)}</div>
         <button type="button" onClick={finish} className="h-11 rounded-full border-0 bg-transparent px-2 text-[0.9375rem] font-semibold text-sub">{L({ en: 'Skip', hi: 'छोड़ें', hinglish: 'Skip' })}</button>
       </div>

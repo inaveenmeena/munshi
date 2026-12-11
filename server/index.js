@@ -12,8 +12,9 @@ import { openDb, seedSample } from './db.js';
 import * as L from './ledger.js';
 import { understand } from './understand.js';
 import { answerQuery } from './answers.js';
-import { transcribe, speakStream, sarvamConfigured, SpeechError } from './speech.js';
+import { transcribe, speakStream, sarvamConfigured, shopKeyterms, SpeechError } from './speech.js';
 import { llmConfigured } from './brain.js';
+import { attachSpeechStream } from './stream.js';
 import { istDate, addDays } from './time.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -132,6 +133,15 @@ route('POST', '/api/understand', async ({ req }) => {
   return understand(db, { text, context: body.context || {} });
 });
 
+// Live preview while the shopkeeper is still speaking: rules only (no AI call, no cost), so
+// the bill on screen grows word by word. The final words still go through /api/understand.
+route('POST', '/api/understand/preview', async ({ req }) => {
+  const body = await json(req);
+  const text = String(body.text || '').trim().slice(0, 800);
+  if (!text) return { kind: 'empty' };
+  return understand(db, { text, context: body.context || {}, useLlm: false });
+});
+
 route('POST', '/api/ask', async ({ req }) => {
   const body = await json(req);
   return answerQuery(db, body.query || { intent: 'daily_summary' });
@@ -175,8 +185,7 @@ route('POST', '/api/stock', async ({ req }) => L.adjustStock(db, await json(req)
 route('POST', '/api/stt', async ({ req, url }) => {
   const audio = await readBody(req, 12_000_000);
   if (audio.length < 1000) throw new HttpError(400, 'no_audio', 'No audio received — please speak again');
-  const names = L.listCustomers(db).map((c) => c.name);
-  return transcribe(audio, req.headers['content-type'] || 'audio/wav', url.searchParams.get('lang') || 'unknown', [...names, 'udhaar', 'baaki', 'jama', 'galla']);
+  return transcribe(audio, req.headers['content-type'] || 'audio/wav', url.searchParams.get('lang') || 'unknown', shopKeyterms(L.listCustomers(db), L.listProducts(db)));
 });
 
 route('POST', '/api/tts', async ({ req }) => {
@@ -215,8 +224,8 @@ export function clientIp(req) {
   return req.socket.remoteAddress || '';
 }
 
-function rateLimited(req, pathname) {
-  if (!PAID.has(pathname) || req.method !== 'POST') return null;
+function rateLimited(req, pathname, paid = PAID.has(pathname) && req.method === 'POST') {
+  if (!paid) return null;
   const now = Date.now();
   const today = istDate();
   if (daily.date !== today) { daily.date = today; daily.count = 0; }
@@ -257,6 +266,20 @@ export const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: { code: 'server_error', message: 'Something went wrong — nothing was saved' } });
     else res.destroy();
   }
+});
+
+// Live speech stream (server/stream.js): a WebSocket, so the same-origin and rate-limit
+// rules as /api/stt are applied here at the upgrade. Browsers always send Origin on one.
+attachSpeechStream(server, {
+  allow(req) {
+    const origin = req.headers.origin;
+    try { if (!origin || new URL(origin).host !== req.headers.host) return 'Live speech only from the Munshi app itself'; } catch { return 'Live speech only from the Munshi app itself'; }
+    const limited = rateLimited(req, '/api/stt/stream', true);
+    if (limited === 'minute') return 'Bahut tez — ek minute baad phir boliye. (Too many requests, try again in a minute.)';
+    if (limited === 'daily') return 'Aaj ki awaaz ki limit poori. Type karke likhiye. (Daily voice limit reached — please type.)';
+    return null;
+  },
+  keyterms: () => shopKeyterms(L.listCustomers(db), L.listProducts(db)),
 });
 
 async function handle(req, res) {

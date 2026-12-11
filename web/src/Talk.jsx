@@ -2,14 +2,19 @@
 //   listening  dark green, the orb, live words           (design: LISTEN)
 //   review     light, slips; Munshi asks only what is unclear (design: REVIEW + PAY, UDHAAR PICK)
 //   done       the saved sale, big, with Undo and Next sale    (design: DONE)
-import { useState } from 'react';
-import { X, Microphone, ArrowRight, Keyboard, PaperPlaneRight, SpeakerHigh, CaretRight, Info, ArrowsClockwise, Warning, UserPlus, MagnifyingGlass, Check, PencilSimple, ArrowCounterClockwise, Question } from '@phosphor-icons/react';
+import { useState, useEffect, useRef } from 'react';
+import { X, Microphone, ArrowRight, Keyboard, PaperPlaneRight, SpeakerHigh, CaretRight, Info, ArrowsClockwise, Warning, UserPlus, MagnifyingGlass, Check, PencilSimple, ArrowCounterClockwise, Question, Trash, Plus } from '@phosphor-icons/react';
 import { TYPE, CATEGORY, tr } from './i18n.js';
 import { inr, inrR, istToday, shortDate, billNo, editPayload } from './lib.js';
-import { blockers, dropIssues } from './App.jsx';
+import { blockers, dropIssues, answerAmount, priceLine } from './App.jsx';
 import { PM, KIND, kindOf, R, cx, Logo, Bars, Orb, CheckBurst, Avatar, PrimaryButton, CircleButton } from './ui.jsx';
 
 const ENTRY_TYPES = ['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase'];
+// "Ramesh 300": the two answers, said the way a shopkeeper says them
+const PERSON_TYPE = {
+  credit_sale: { en: 'Gave udhaar', hi: 'उधार दिया', hinglish: 'Udhaar diya', ta: 'கடன் கொடுத்தது' },
+  collection: { en: 'Got paid', hi: 'पैसे आए', hinglish: 'Paise aaye', ta: 'பணம் வந்தது' },
+};
 
 export function Talk({ app }) {
   const { t, L, talk, closeTalk } = app;
@@ -24,6 +29,12 @@ export function Talk({ app }) {
   const close = () => closeTalk(); // closeTalk also drops anything still being heard
 
   // Done: everything said was written, nothing to ask, nothing to read out.
+  // Counter mode keeps the listening screen, with everything saved so far listed under it.
+  // a notice (mic blocked, nothing heard) does not take the open bill off the screen; it shows above the panel
+  const billOpen = app.bill?.lines.length > 0 || app.hearing.length > 0;
+  const notices = talkItems.filter((f) => f.kind === 'bot' && f.error && !f.retry);
+  const counting = app.counterOn && (app.counterLog.length > 0 || billOpen) && !unresolved && (billOpen ? talkItems.length === notices.length : !talkItems.length);
+  if (counting) return <Listening app={app} typing={typing || (billOpen && notices.length > 0)} setTyping={setTyping} onClose={close} busy={busy} note={billOpen && notices.length ? L(notices[notices.length - 1].text) : null} />;
   if (!listening && !busy && !unresolved && saved.length && !talkItems.length) return <Done app={app} saved={saved} onClose={close} />;
   // Mic blocked or no speech engine: stay on the listening screen, open for typing, with the reason.
   const onlyErrors = feed.length > 0 && feed.every((f) => f.kind === 'bot' && f.error && !f.retry);
@@ -38,8 +49,18 @@ function Listening({ app, typing, setTyping, onClose, busy, note }) {
   const [text, setText] = useState('');
   const listening = app.mic === 'listening';
   const last = [...app.talk.feed].reverse().find((f) => f.kind === 'user');
-  const words = listening ? app.live : last?.text || '';
-  const label = listening ? t('listening').replace('…', '') : busy ? t('writing') : L({ en: 'Tap the mic and say the sale', hi: 'माइक दबाइए और बिक्री बोलिए', hinglish: 'Mic dabaiye aur sale boliye' });
+  // in counter mode the last sentence is already a line in the list below
+  // the bill shows while it is being spoken, before the first line is written
+  const bill = app.counterOn ? (app.bill || (app.hearing.length ? { lines: [], mode: 'cash', modeSaid: false } : null)) : null;
+  const words = listening ? app.live : app.counterOn && (app.counterLog.length || bill) ? '' : last?.text || '';
+  const log = app.counterOn ? app.counterLog : [];
+  const ready = app.billReady(bill);
+  // typing or a notice takes room from the bill, so the orb steps back while they are open
+  const tight = !!bill && !listening && (typing || !!note);
+  const label = listening ? (app.tapStop ? L({ en: 'Listening · tap when done', hi: 'सुन रहा हूँ · बोलकर दबाइए', hinglish: 'Sun raha hoon · bolkar dabaiye', ta: 'கேட்கிறேன் · முடிந்ததும் தட்டுங்கள்' }) : t('listening').replace('…', '')) : busy ? t('writing')
+    : bill ? L({ en: 'Say the next item, or lodge the bill', hi: 'अगला सामान बोलिए, या बिल लिखिए', hinglish: 'Agla samaan boliye, ya bill likhiye' })
+    : log.length ? L({ en: 'Paused · tap to go on', hi: 'रुका है · दबाकर आगे बोलिए', hinglish: 'Ruka hai · dabakar aage boliye' })
+      : L({ en: 'Tap the mic and say the sale', hi: 'माइक दबाइए और बिक्री बोलिए', hinglish: 'Mic dabaiye aur sale boliye' });
   const send = () => { if (text.trim()) { app.handleUtterance(text.trim(), 'typed'); setText(''); setTyping(false); } };
   return (
     <div role="dialog" aria-modal="true" aria-label="Munshi" className="night fixed inset-0 z-40 mx-auto flex max-w-[480px] animate-fade flex-col">
@@ -48,37 +69,309 @@ function Listening({ app, typing, setTyping, onClose, busy, note }) {
         <Logo white className="h-5 animate-in" />
         <span className="w-11" />
       </div>
-      <div className="flex flex-col items-center gap-3 pt-[22px]">
-        <button type="button" onClick={app.onMic} aria-label={listening ? t('stop') : t('tapToSpeak')} className="rounded-full border-0 bg-transparent p-0">
-          <Orb on={listening || busy}><Bars live={listening} color="var(--color-lime)" /></Orb>
+      <div className={cx('flex flex-col items-center gap-3 transition-[padding] duration-500', bill ? 'pt-2' : 'pt-[22px]')}>
+        <button type="button" onClick={app.counterOn ? app.pauseCounter : app.onMic} aria-label={listening ? t('stop') : t('tapToSpeak')} className="rounded-full border-0 bg-transparent p-0">
+          <Orb on={listening || busy} size={bill ? (tight ? 88 : 136) : 200}><Bars live={listening} color="var(--color-lime)" /></Orb>
         </button>
         <span className="flex items-center gap-1.5 text-[0.9375rem] font-semibold tracking-[.02em] text-lime" aria-live="polite">
           {(listening || busy) && <span className="size-1.5 rounded-full bg-lime" style={{ animation: 'm-blink 1.2s infinite' }} />}{label}
         </span>
       </div>
-      <p className="m-0 min-h-[100px] px-7 pt-4 text-center text-[1.5rem] leading-[1.35] font-semibold tracking-[-.01em] text-pretty" aria-live="polite">
-        {words ? `“${words}”` : <span className="text-white/45">{L({ en: '“2 kilo cheeni, 1 Maggi, UPI”', hi: '“2 किलो चीनी, 1 मैगी, UPI”', hinglish: '“2 kilo cheeni, 1 Maggi, UPI”' })}</span>}
-        {listening && <span className="ml-1 inline-block h-[26px] w-0.5 bg-lime align-[-4px]" style={{ animation: 'm-blink 1s infinite' }} />}
+      {/* with a bill open, the words show only while they are being heard; the bill is the record */}
+      {/* with a bill open this line keeps its height, so the bill never jumps between sentences */}
+      <p className={cx('m-0 px-7 text-center font-semibold tracking-[-.01em] text-pretty', bill ? (tight ? 'hidden' : 'line-clamp-2 h-[64px] pt-3 text-[1.125rem] leading-[1.4]') : cx('pt-4 text-[1.5rem] leading-[1.35]', log.length ? 'min-h-[64px]' : 'min-h-[100px]'))} aria-live="polite">
+        {words ? `“${words}”` : log.length || bill ? null : <span className="text-white/45">{L({ en: '“2 kilo cheeni, 1 Maggi, 110 rupaye, UPI”', hi: '“2 किलो चीनी, 1 मैगी, 110 रुपये, UPI”', hinglish: '“2 kilo cheeni, 1 Maggi, 110 rupaye, UPI”' })}</span>}
+        {listening && <span className={cx('ml-1 inline-block w-0.5 bg-lime', bill ? 'h-[20px] align-[-3px]' : 'h-[26px] align-[-4px]')} style={{ animation: 'm-blink 1s infinite' }} />}
       </p>
-      <div className="absolute inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] flex flex-col gap-2.5 rounded-[36px] bg-white px-[18px] pt-4 pb-4 text-ink shadow-[0_-10px_40px_rgba(0,0,0,.25)]">
-        {note && <p role="alert" className="m-0 flex items-start gap-2 rounded-[18px] bg-udh-tint px-3.5 py-2.5 text-[0.875rem] font-semibold text-udh-deep"><Warning weight="duotone" className="mt-0.5 shrink-0" />{note}</p>}
+      {(bill || log.length > 0) && (
+        // the bill scrolls on its own between the orb and the panel, however long it gets
+        <div className={cx('mx-3 mb-3 flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-[28px] [scrollbar-width:none]', bill && 'mt-3')}>
+          {bill && <BillDraft app={app} bill={bill} />}
+          {log.length > 0 && <CounterLog app={app} log={log} />}
+        </div>
+      )}
+      <div className="mx-3 mt-auto mb-[max(12px,env(safe-area-inset-bottom))] flex shrink-0 flex-col gap-2.5 rounded-[36px] bg-white px-[18px] pt-4 pb-4 text-ink shadow-[0_-10px_40px_rgba(0,0,0,.25)]">
+        {note && <p role="alert" className="m-0 flex items-start gap-2 rounded-[18px] bg-err-tint px-3.5 py-2.5 text-[0.875rem] font-semibold text-err"><Warning weight="duotone" className="mt-0.5 shrink-0" />{note}</p>}
         {typing ? (
           <div className="flex items-center gap-2">
             <input autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder={t('typeInstead')} aria-label={t('typeInstead')} enterKeyHint="send"
               className="h-[52px] min-w-0 flex-1 rounded-full border-0 bg-paper px-[18px] text-[1rem] outline-none focus-visible:outline-3 focus-visible:outline-cash" />
             <button type="button" onClick={send} aria-label={t('send')} className="grid size-[52px] shrink-0 place-items-center rounded-full border-0 bg-forest text-[1.25rem] text-lime"><PaperPlaneRight weight="fill" /></button>
           </div>
-        ) : (
+        ) : bill && !listening ? <PayPicker app={app} bill={bill} onType={() => setTyping(true)} /> : (
           <div className="flex items-center justify-between px-0.5 pt-1">
-            <span className="text-[0.875rem] font-semibold text-sub">{L({ en: 'Say items, amounts and how they paid', hi: 'सामान, रकम और भुगतान बोलिए', hinglish: 'Samaan, amount aur payment boliye' })}</span>
+            <span className="text-[0.875rem] font-semibold text-sub">{app.stockMode ? L({ en: 'Say the item and how many', hi: 'सामान और गिनती बोलिए', hinglish: 'Samaan aur ginti boliye' }) : L({ en: 'Say items, amounts and how they paid', hi: 'सामान, रकम और भुगतान बोलिए', hinglish: 'Samaan, amount aur payment boliye' })}</span>
             <button type="button" onClick={() => { if (listening) app.onMic(); setTyping(true); }} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-paper px-3.5 text-[0.875rem] font-semibold"><Keyboard weight="duotone" />{L({ en: 'Type', hi: 'लिखें', hinglish: 'Likhein' })}</button>
           </div>
         )}
+        {bill && !listening ? (
+          <div className="grid grid-cols-[auto_1fr] gap-2.5">
+            <button type="button" onClick={app.onMic} disabled={busy} aria-label={t('tapToSpeak')} className="grid size-[60px] place-items-center rounded-full border-0 bg-paper text-[1.375rem] text-forest"><Microphone weight="fill" /></button>
+            <PrimaryButton onClick={app.lodgeBill} disabled={busy || !ready} className="w-full">
+              <Check weight="bold" className="shrink-0 max-[379px]:hidden" /><span className="whitespace-nowrap">{L({ en: 'Lodge bill', hi: 'बिल लिखें', hinglish: 'Bill likhein' })} <span className="num">{inrR(app.billTotal(bill))}</span></span>
+              {/* the way of paying is said on the button itself, so nobody lodges without seeing it */}
+              <span className="shrink-0 rounded-full px-2 py-0.5 text-[0.875rem]" style={{ background: PM[bill.mode]?.tint, color: PM[bill.mode]?.fg }}>{L(PM[bill.mode]?.l || {})}</span>
+            </PrimaryButton>
+          </div>
+        ) : (
         <PrimaryButton onClick={app.onMic} disabled={busy} className="w-full">
-          {listening ? <>{L({ en: "I'm done", hi: 'हो गया', hinglish: 'Ho gaya' })}<ArrowRight weight="bold" /></> : <><Microphone weight="fill" />{t('tapToSpeak')}</>}
+          {listening ? <>{bill ? L({ en: 'Add to bill', hi: 'बिल में जोड़ें', hinglish: 'Bill mein jodein' }) : log.length ? L({ en: 'Save this now', hi: 'अभी लिखो', hinglish: 'Abhi likho' }) : L({ en: "I'm done", hi: 'हो गया', hinglish: 'Ho gaya' })}<ArrowRight weight="bold" /></> : <><Microphone weight="fill" />{t('tapToSpeak')}</>}
         </PrimaryButton>
+        )}
       </div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ the open bill
+/** A number that rolls to its new value (the bill total as lines land); instant with reduced motion. */
+function useRolling(target, ms = 420) {
+  const [shown, setShown] = useState(target);
+  const from = useRef(target);
+  useEffect(() => {
+    const start = from.current;
+    if (start === target || matchMedia('(prefers-reduced-motion: reduce)').matches) { from.current = target; setShown(target); return undefined; }
+    const t0 = performance.now();
+    let raf;
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      const v = start + (target - start) * (1 - (1 - k) ** 4);
+      from.current = v;
+      setShown(k === 1 ? target : Math.round(v));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    // frames stop in a hidden tab: the right number still lands
+    const done = setTimeout(() => { cancelAnimationFrame(raf); from.current = target; setShown(target); }, ms + 80);
+    return () => { cancelAnimationFrame(raf); clearTimeout(done); };
+  }, [target, ms]);
+  return shown;
+}
+
+/**
+ * The bill being spoken: each sentence adds its items here. A price is fixed with a tap, one
+ * way of paying covers the whole bill, and "Lodge bill" (below) writes it as one sale.
+ */
+function BillDraft({ app, bill }) {
+  const { L } = app;
+  const [edit, setEdit] = useState(null);
+  const open = (l) => setEdit(edit === l.id ? null : l.id);
+  // a line typed in by hand: opens straight into its editor
+  const addLine = () => {
+    const l = { id: `m${Date.now()}`, name: '', product: null, quantity: 1, unit: null, amount: null, manual: true };
+    app.editBill((b) => { b.lines.push(l); }, true);
+    setEdit(l.id);
+  };
+  const name = (s) => String(s || '').split(' (')[0];
+  const hearing = app.hearing || [];
+  const rows = [...bill.lines.map((l) => ({ l, heard: false })), ...hearing.map((l) => ({ l, heard: true }))];
+  const total = useRolling(app.billTotal(bill) + app.billTotal({ lines: hearing }));
+  return (
+    <section aria-label={L({ en: 'Bill being written', hi: 'चालू बिल', hinglish: 'Chaalu bill' })} className="flex shrink-0 animate-in flex-col gap-3 rounded-[28px] bg-white px-4 py-3.5 text-ink shadow-card">
+      <div className="flex items-end justify-between gap-3">
+        <span className="flex flex-col leading-tight">
+          <span className="text-[1.0625rem] font-bold">{L({ en: 'Bill', hi: 'बिल', hinglish: 'Bill' })}</span>
+          <span className="text-[0.875rem] text-sub">{hearing.length ? L({ en: 'Writing as you speak…', hi: 'बोलते-बोलते लिख रहा हूँ…', hinglish: 'Bolte-bolte likh raha hoon…' }) : L({ en: `${bill.lines.length} ${bill.lines.length === 1 ? 'item' : 'items'} · tap a price to change it`, hi: `${bill.lines.length} चीज़ें · दाम बदलने के लिए दबाइए`, hinglish: `${bill.lines.length} cheezein · daam badalne ke liye dabaiye` })}</span>
+        </span>
+        <span className="num text-[1.75rem] leading-none font-extrabold tracking-[-.03em] tabular-nums" aria-live="off">{inrR(total)}</span>
+      </div>
+      <ul className="m-0 flex list-none flex-col rounded-[20px] bg-chip px-3.5 py-1 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-line-2">
+        {/* one row per place on the bill: a line heard while speaking firms up in the same row */}
+        {rows.map(({ l, heard }, i) => (
+          <li key={i} className="bill-row" aria-live={heard ? 'polite' : undefined}>
+            <div className="py-1">
+              {heard ? (
+                <div className="flex min-h-11 items-center justify-between gap-3 text-[0.9375rem] text-ink/50 transition-colors duration-300">
+                  <span className="min-w-0 font-semibold">{name(l.name)}{l.quantity != null && <span className="font-medium"> · {+Number(l.quantity).toFixed(2)} {l.unit || ''}</span>}</span>
+                  <span className="num flex shrink-0 items-center gap-1.5 font-bold">{l.amount != null ? inrR(l.amount) : <span className="size-1.5 rounded-full bg-cash" style={{ animation: 'm-blink 1.2s infinite' }} aria-label={L({ en: 'listening', hi: 'सुन रहा हूँ', hinglish: 'sun raha hoon' })} />}</span>
+                </div>
+              ) : (
+                <button type="button" onClick={() => open(l)} aria-expanded={edit === l.id}
+                  aria-label={`${name(l.name)}${l.amount != null ? ` · ${inrR(l.amount)}` : ''} · ${L({ en: 'change price', hi: 'दाम बदलें', hinglish: 'daam badlein' })}`}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 border-0 bg-transparent px-0 text-left text-[0.9375rem] text-ink transition-colors duration-300">
+                  <span className="min-w-0 font-semibold">{name(l.name)}{l.quantity != null && <span className="font-medium text-sub"> · {+Number(l.quantity).toFixed(2)} {l.unit || ''}</span>}</span>
+                  {l.amount != null ? (
+                    <span className={cx('num flex shrink-0 items-center gap-1.5 font-bold', l.check && 'text-udh-ink')}>
+                      {l.check && <Warning weight="duotone" aria-label={L({ en: 'check this price', hi: 'दाम देख लें', hinglish: 'daam dekh lein' })} />}
+                      <span key={`${l.id}-${l.amount}`} className="bill-ink">{inrR(l.amount)}</span><PencilSimple weight="bold" className="text-[0.875rem] text-sub" />
+                    </span>
+                  ) : <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[0.875rem] font-semibold text-forest">{L({ en: 'Add price', hi: 'दाम डालें', hinglish: 'Daam daalein' })}</span>}
+                </button>
+              )}
+              {!heard && edit === l.id && <LineEditor app={app} line={l} onDone={() => setEdit(null)} />}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={addLine} className="-mt-1 flex h-11 items-center justify-center gap-1.5 rounded-full border-0 bg-transparent text-[0.9375rem] font-semibold text-forest">
+        <Plus weight="bold" />{L({ en: 'Add an item', hi: 'सामान जोड़ें', hinglish: 'Samaan jodein' })}
+      </button>
+    </section>
+  );
+}
+
+/**
+ * How the whole bill was paid. It sits in the fixed panel right above "Bill likhein", so it is
+ * always in view when the bill is written, however long the bill or small the phone.
+ */
+function PayPicker({ app, bill, onType }) {
+  const { L } = app;
+  return (
+      <div className="flex flex-col gap-2">
+        <span className="flex min-h-11 items-center justify-between gap-2">
+        <span className="text-[0.9375rem] font-semibold">{L({ en: 'Paid by', hi: 'भुगतान', hinglish: 'Payment' })}{!bill.modeSaid && <span className="font-medium text-sub"> · {L({ en: 'not said, usual mode', hi: 'नहीं बोला, सामान्य', hinglish: 'nahi bola, usual' })}</span>}</span>
+        <button type="button" onClick={onType} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full border-0 bg-paper px-3.5 text-[0.875rem] font-semibold"><Keyboard weight="duotone" />{L({ en: 'Type', hi: 'लिखें', hinglish: 'Likhein' })}</button>
+        </span>
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label={L({ en: 'Paid by', hi: 'भुगतान', hinglish: 'Payment' })}>
+          {['cash', 'upi', 'udhaar'].map((k) => {
+            const pm = PM[k]; const on = bill.mode === k;
+            return (
+              <button key={k} type="button" aria-pressed={on} onClick={() => app.editBill((b) => { b.mode = k; b.modeSaid = true; })}
+                className="flex h-[52px] items-center justify-center gap-1.5 rounded-full border-0 text-[1rem] font-bold" style={{ background: pm.tint, color: pm.fg, boxShadow: on ? `inset 0 0 0 2px ${pm.bg}` : 'none' }}>
+                <pm.Icon weight="duotone" />{L(pm.l)}
+              </button>
+            );
+          })}
+        </div>
+        {bill.mode === 'udhaar' && (bill.customer && ['matched', 'new'].includes(bill.customer.status)
+          ? <span className="text-[0.875rem] text-sub">{L({ en: `On ${bill.customer.name}'s khata`, hi: `${bill.customer.name} के खाते में`, hinglish: `${bill.customer.name} ke khate mein` })}</span>
+          : <CustomerPick app={app} p={{ customer: bill.customer || { status: 'missing' } }} onPick={(x) => app.editBill((b) => { b.customer = x.id ? { status: 'matched', id: x.id, name: x.name } : { status: 'new', name: x.name }; })} />)}
+      </div>
+  );
+}
+
+/**
+ * Everything on one bill line can be put right: what it is, how much, and the price. A new
+ * quantity carries the old per-unit price along unless the price was changed too.
+ */
+function LineEditor({ app, line, onDone }) {
+  const { L } = app;
+  const short = (s) => String(s || '').split(' (')[0];
+  const [nm, setNm] = useState(short(line.name));
+  const [qty, setQty] = useState(line.quantity != null ? String(+Number(line.quantity).toFixed(3)) : '');
+  const [price, setPrice] = useState(line.amount != null ? String(line.amount) : '');
+  const [priceTouched, setPriceTouched] = useState(false);
+  const box = useRef(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, []);
+  const unitPrice = line.amount != null && line.quantity ? line.amount / line.quantity : null;
+  const onQty = (v) => {
+    setQty(v);
+    const q = Number(v);
+    if (!priceTouched && unitPrice != null && q > 0) setPrice(String(Math.round(unitPrice * q * 100) / 100));
+  };
+  const ok = nm.trim().length > 0 && Number(price) > 0 && (qty === '' || Number(qty) > 0);
+  const save = () => {
+    if (!ok) return;
+    const typed = nm.trim();
+    const match = app.data.products.find((p) => short(p.name).toLowerCase() === typed.toLowerCase());
+    app.editBill(() => {
+      if (typed !== short(line.name)) { line.product = match || null; line.name = match ? match.name : typed; line.unit = match?.unit || line.unit; }
+      delete line.items; // a lot priced together becomes one line once it is edited
+      line.quantity = qty === '' ? null : Number(qty);
+      line.amount = Number(price);
+      line.check = false; line.learned = false; line.manual = false;
+    });
+    onDone();
+  };
+  const drop = () => { app.editBill((b) => { b.lines = b.lines.filter((x) => x !== line); }); onDone(); };
+  const cancel = () => { if (line.manual) drop(); else onDone(); };
+  const field = 'flex h-12 min-w-0 items-center gap-1 rounded-[14px] bg-white px-3.5 focus-within:outline-3 focus-within:outline-cash';
+  const input = 'min-w-0 flex-1 border-0 bg-transparent text-[1rem] text-ink outline-none';
+  const cap = 'px-1 text-[0.8125rem] font-semibold text-sub';
+  const keys = (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') cancel(); };
+  return (
+    <div ref={box} className="flex flex-col gap-2 pt-1 pb-3" role="group" aria-label={L({ en: 'Edit this line', hi: 'यह लाइन बदलें', hinglish: 'Yeh line badlein' })}>
+      <label className="flex flex-col gap-1">
+        <span className={cap}>{L({ en: 'Item', hi: 'सामान', hinglish: 'Samaan' })}</span>
+        <span className={field}><input autoFocus={line.manual} aria-label={L({ en: 'Item', hi: 'सामान', hinglish: 'Samaan' })} value={nm} onChange={(e) => setNm(e.target.value)} onKeyDown={keys} autoComplete="off" list="bill-products" className={input} /></span>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1">
+          <span className={cap}>{L({ en: 'Quantity', hi: 'मात्रा', hinglish: 'Kitna' })}</span>
+          <span className={field}><input aria-label={L({ en: 'Quantity', hi: 'मात्रा', hinglish: 'Kitna' })} value={qty} onChange={(e) => onQty(e.target.value)} onKeyDown={keys} onFocus={(e) => e.target.select()} inputMode="decimal" className={cx(input, 'num')} />{line.unit && <span className="shrink-0 text-[0.875rem] font-medium text-sub">{line.unit}</span>}</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className={cap}>{L({ en: 'Price', hi: 'दाम', hinglish: 'Daam' })}</span>
+          <span className={field}><span className="font-bold text-sub">₹</span><input autoFocus={!line.manual} aria-label={L({ en: 'Price', hi: 'दाम', hinglish: 'Daam' })} value={price} onChange={(e) => { setPrice(e.target.value); setPriceTouched(true); }} onKeyDown={keys} onFocus={(e) => e.target.select()} inputMode="decimal" className={cx(input, 'num')} /></span>
+        </label>
+      </div>
+      <datalist id="bill-products">{app.data.products.map((p) => <option key={p.id} value={short(p.name)} />)}</datalist>
+      <div className="flex gap-2 pt-1">
+        <button type="button" onClick={drop} className="flex h-12 items-center gap-1.5 rounded-full border-0 bg-udh-tint px-4 text-[0.9375rem] font-semibold text-udh-deep"><Trash weight="duotone" />{L({ en: 'Remove', hi: 'हटाएँ', hinglish: 'Hatayein' })}</button>
+        <span className="flex-1" />
+        <button type="button" onClick={cancel} className="h-12 rounded-full border-0 bg-white px-4 text-[0.9375rem] font-semibold text-ink">{L({ en: 'Cancel', hi: 'रद्द', hinglish: 'Rehne do' })}</button>
+        <button type="button" onClick={save} disabled={!ok} className="h-12 rounded-full border-0 bg-forest px-5 text-[0.9375rem] font-bold text-lime disabled:opacity-40">{L({ en: 'Save', hi: 'सेव', hinglish: 'Save' })}</button>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ counter
+// Everything saved while the mic stayed open, newest first. Each line carries the one fix a
+// guess may need: Cash <-> UPI on a sale, "Paise aaye?" on an udhaar written from a name and
+// an amount, and Undo. Nothing here asks; it is all after the fact.
+function CounterLog({ app, log }) {
+  const { L } = app;
+  const live = log.filter((c) => !c.saved?.reversed);
+  const total = live.filter((c) => c.saved?.type === 'cash_sale' || c.saved?.type === 'credit_sale').reduce((a, c) => a + c.saved.amount_paise, 0);
+  return (
+    <div className="flex shrink-0 flex-col rounded-[28px] bg-white/[.06]">
+      <div className="flex items-center justify-between px-4 pt-3 pb-1.5 text-[0.875rem] font-semibold text-white/60">
+        <span>{L({ en: `${live.length} written`, hi: `${live.length} लिखीं`, hinglish: `${live.length} likhi` })}</span>
+        {!app.stockMode && <span className="num text-white/80">{L({ en: 'Sales', hi: 'बिक्री', hinglish: 'Sale' })} {inr(total)}</span>}
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 px-2 pb-2">
+        {log.map((c) => <CounterLine key={c.id} c={c} app={app} />)}
+      </ul>
+    </div>
+  );
+}
+
+function CounterLine({ c, app }) {
+  const { L, t } = app;
+  const x = c.saved;
+  const p = c.p;
+  const gone = x?.reversed;
+  const stock = p.type === 'stock_set' || p.type === 'stock_add';
+  const k = stock ? 'stock' : x ? kindOf(x) : 'cash';
+  const meta = KIND[k];
+  const name = (s) => String(s || '').split(' (')[0];
+  const what = p.items?.length ? p.items.map((i) => `${i.quantity ?? ''} ${name(i.name)}`.trim()).join(', ')
+    : p.product ? `${p.quantity ?? ''} ${name(p.product.name)}`.trim()
+      : c.customerName || p.customer?.name || L(TYPE[p.type] || {});
+  const assumed = (code) => (p.issues || []).find((i) => i.code === code);
+  const typeSw = assumed('type_assumed');
+  const chip = 'h-9 rounded-full border-0 px-3 text-[0.875rem] font-bold';
+  // Tap the sale to fix it: each item's price, and one way of paying for the whole sale.
+  const canOpen = x && !gone && !stock;
+  const body = (
+    <>
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl text-[1.0625rem]" style={{ background: meta.tint, color: meta.fg }}><meta.Icon weight="duotone" /></span>
+      <span className="flex min-w-0 flex-1 flex-col leading-tight">
+        <span className={cx('truncate text-[0.9375rem] font-semibold', gone && 'line-through')}>{what}</span>
+        <span className="text-[0.8125rem] text-sub">{stock ? `${L({ en: 'Stock now', hi: 'अब माल', hinglish: 'Ab stock' })} ${c.stockAfter ?? ''}` : L(meta.l)}</span>
+      </span>
+      {!stock && <span className="num shrink-0 text-[1rem] font-bold">{x ? inr(x.amount_paise) : inrR(p.amount)}</span>}
+      {canOpen && <CaretRight weight="bold" className="shrink-0 text-[0.875rem] text-sub" aria-hidden="true" />}
+    </>
+  );
+  return (
+    <li className={cx('flex items-center gap-2.5 rounded-[20px] bg-white px-3 py-2 text-ink', gone && 'opacity-50')}>
+      {canOpen ? (
+        <button type="button" onClick={() => app.openSheet('txn', { ...x, onChanged: (tx) => app.replaceSaved(c, tx) })}
+          aria-label={`${what} · ${inr(x.amount_paise)} · ${L(meta.l)} · ${L({ en: 'change', hi: 'बदलें', hinglish: 'badlein' })}`}
+          className="flex min-w-0 flex-1 items-center gap-2.5 border-0 bg-transparent p-0 text-left text-ink">{body}</button>
+      ) : <span className="flex min-w-0 flex-1 items-center gap-2.5">{body}</span>}
+      {!gone && x?.type === 'credit_sale' && typeSw && (
+        <button type="button" className={cx(chip, 'shrink-0 bg-cash-tint text-cash-ink')}
+          onClick={() => app.switchSaved(c, typeSw.options?.includes('collection') ? { type: 'collection', payment_mode: 'cash' } : { type: 'cash_sale', payment_mode: 'cash' })}>
+          {typeSw.options?.includes('collection') ? L({ en: 'Got paid?', hi: 'पैसे आए?', hinglish: 'Paise aaye?' }) : L({ en: 'Paid cash?', hi: 'नकद दिए?', hinglish: 'Cash diye?' })}
+        </button>
+      )}
+      {x && !gone && (
+        <button type="button" onClick={() => app.undoSave(c)} aria-label={t('undo')} className="grid size-9 shrink-0 place-items-center rounded-full border-0 bg-paper text-[1rem] text-sub"><ArrowCounterClockwise weight="bold" /></button>
+      )}
+    </li>
   );
 }
 
@@ -94,7 +387,7 @@ function Review({ app, onClose }) {
         <CircleButton label={t('close')} onClick={onClose}><X weight="bold" /></CircleButton>
       </div>
       <div className={cx('flex-1 overflow-y-auto pt-[18px]', ask ? 'pb-[260px]' : 'pb-28')}>
-        {app.talk.line && <p className="m-0 px-6 pb-3 text-[1.375rem] leading-tight font-bold tracking-[-.02em] text-pretty" aria-live="polite">{tr(app.talk.line, app.lang)}</p>}
+        {app.talk.line && !ask && <p className="m-0 px-6 pb-3 text-[1.375rem] leading-tight font-bold tracking-[-.02em] text-pretty" aria-live="polite">{tr(app.talk.line, app.lang)}</p>}
         <div className="flex flex-col gap-3">
           {talk.feed.map((f) => {
             if (f.kind === 'user') return <Said key={f.id} f={f} app={app} />;
@@ -102,7 +395,7 @@ function Review({ app, onClose }) {
             if (f.kind === 'answer') return <Answer key={f.id} item={f} app={app} />;
             if (f.text === talk.line && !f.retry) return null;
             return (
-              <div key={f.id} className={cx('mx-4 flex items-center gap-2.5 rounded-[22px] px-4 py-3 text-[0.9375rem] font-semibold', f.error ? 'bg-udh-tint text-udh-deep' : 'bg-white')}>
+              <div key={f.id} className={cx('mx-4 flex items-center gap-2.5 rounded-[22px] px-4 py-3 text-[0.9375rem] font-semibold', f.error ? 'bg-err-tint text-err' : 'bg-white')}>
                 {f.error ? <Warning weight="duotone" className="shrink-0 text-[1.125rem]" /> : <Info weight="duotone" className="shrink-0 text-[1.125rem]" />}
                 <span className="flex-1">{L(f.text)}</span>
                 {f.retry && <button type="button" onClick={() => app.handleUtterance(f.retry.text, f.retry.source)} className="flex h-10 items-center gap-1 rounded-full border-0 bg-white px-3 text-[0.875rem] font-bold"><ArrowsClockwise weight="bold" />{t('retry')}</button>}
@@ -126,7 +419,7 @@ function Said({ f, app }) {
   const src = f.source === 'demo' ? t('demoLabel') : f.source === 'typed' ? t('typedLabel') : L({ en: 'Voice', hi: 'आवाज़', hinglish: 'Awaaz', ta: 'குரல்' });
   return (
     <div className="mx-4 flex flex-col gap-0.5 rounded-[22px] bg-well/70 px-4 py-3">
-      <span className="text-[0.8125rem] font-semibold text-sub">{t('heard')} · {src}</span>
+      <span className="text-[0.875rem] font-semibold text-sub">{t('heard')} · {src}</span>
       <span className="text-[1.0625rem] font-semibold">“{f.text}”</span>
     </div>
   );
@@ -161,7 +454,7 @@ export function PayButton({ k, app, onClick, on }) {
     <button type="button" onClick={onClick} aria-pressed={on}
       className="press press-lg flex h-[92px] flex-col items-center justify-center gap-1.5 rounded-[24px] border-0"
       style={{ background: m.tint, color: m.fg, boxShadow: on ? `inset 0 0 0 2px ${m.bg}` : 'none' }}>
-      <span className="grid size-10 place-items-center rounded-full text-[1.1875rem] text-white" style={{ background: m.bg, boxShadow: `0 6px 14px -6px ${m.bg}` }}><I weight="duotone" /></span>
+      <span className="grid size-10 place-items-center rounded-full text-[1.25rem] text-white" style={{ background: m.bg, boxShadow: `0 6px 14px -6px ${m.bg}` }}><I weight="duotone" /></span>
       <span className="text-[1rem] font-bold">{app.L(m.l)}</span>
     </button>
   );
@@ -171,6 +464,7 @@ export function PayButton({ k, app, onClick, on }) {
 /** What will be (or was) written. Asks right on the slip, and saves itself once nothing is missing. */
 function Slip({ c, app }) {
   const { t, L, data, save, bump } = app;
+  const [pricing, setPricing] = useState(null); // the bill line being priced by a tap
   const p = c.p;
   const blk = blockers(p);
   const open = c.state === 'pending' || c.state === 'failed';
@@ -178,7 +472,10 @@ function Slip({ c, app }) {
   const a = p.amount > 0 ? Math.round(p.amount * 100) : null;
   const set = (fn) => { fn(); bump(); app.resolved(c); };
   const k = p.type === 'reverse' ? 'rev' : p.type === 'cash_sale' ? (p.payment_mode === 'upi' ? 'upi' : 'cash') : kindOf({ type: p.type || 'reversal' });
-  const meta = p.type || p.type === 'reverse' ? KIND[k] : { ...KIND.rev, Icon: Question, tint: 'var(--color-udh-tint)', fg: 'var(--color-udh-ink)' };
+  // A sale whose payment is not known yet is neither Cash nor UPI: show it neutral until picked
+  const modeOpen = p.type === 'cash_sale' && !p.payment_mode;
+  const meta = modeOpen ? { ...KIND.exp, Icon: KIND.cash.Icon, amt: 'var(--color-ink)', l: { en: 'Sale', hi: 'बिक्री', hinglish: 'Sale', ta: 'விற்பனை' } }
+    : p.type || p.type === 'reverse' ? KIND[k] : { ...KIND.rev, Icon: Question, tint: 'var(--color-udh-tint)', fg: 'var(--color-udh-ink)' };
 
   const issues = open ? (p.issues || []) : [];
   const missing = open ? blk.filter((f) => !(p.issues || []).some((i) => i.field === f && i.blocking)) : [];
@@ -200,8 +497,8 @@ function Slip({ c, app }) {
       <div className="flex items-center gap-3">
         <span className="grid size-[42px] shrink-0 place-items-center rounded-[15px] text-[1.125rem]" style={{ background: meta.tint, color: meta.fg }} aria-hidden="true"><meta.Icon weight="duotone" /></span>
         <div className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="text-[1.0625rem] font-bold">{title}{who ? ` · ${who}` : ''}</span>
-          <span className="text-[0.8125rem] text-sub">{[c.saved?.bill_no != null && billNo(c.saved.bill_no), p.business_date && p.business_date !== istToday() ? shortDate(p.business_date) : t('today'), effect].filter(Boolean).join(' · ')}</span>
+          <span className="text-[1.0625rem] font-bold">{!p.type && who ? who : <>{title}{who ? ` · ${who}` : ''}</>}</span>
+          <span className="text-[0.875rem] text-sub">{[c.saved?.bill_no != null && billNo(c.saved.bill_no), p.business_date && p.business_date !== istToday() ? shortDate(p.business_date) : t('today'), effect].filter(Boolean).join(' · ')}</span>
         </div>
         <span className="num text-[1.25rem] font-extrabold tracking-[-.02em]" style={{ color: a || isStock ? meta.amt : 'var(--color-udh-ink)' }}>
           {isStock ? `${p.quantity ?? '?'} ${p.unit || p.product?.unit || ''}` : a ? inr(a) : p.type === 'reverse' ? inr(p.target.amount_paise) : '?'}
@@ -213,9 +510,18 @@ function Slip({ c, app }) {
           {p.items.map((i, n) => {
             const amt = i.amount_paise ?? (i.amount != null ? Math.round(i.amount * 100) : null);
             return (
-              <div key={n} className="flex justify-between gap-3 py-2.5 text-[0.9375rem]">
+              <div key={n} className="py-2.5">
+              <div className="flex items-center justify-between gap-3 text-[0.9375rem]">
                 <span className="font-semibold">{(i.name || i.product?.name || '').split(' (')[0]}{i.quantity != null && <span className="font-medium text-sub"> · {+Number(i.quantity).toFixed(2)} {i.unit || ''}</span>}</span>
-                <span className="num font-bold" style={{ color: amt == null ? 'var(--color-udh-ink)' : undefined }}>{amt != null ? inr(amt) : L({ en: 'price?', hi: 'दाम?', hinglish: 'daam?' })}</span>
+                {/* a line without its own price is fine when the bill total was said */}
+                {amt != null ? <span className="num font-bold">{inr(amt)}{i.learned && open && <span className="sr-only"> ({L({ en: 'price from earlier sales', hi: 'पिछली बिक्री का दाम', hinglish: 'pichhli sale ka daam' })})</span>}</span>
+                  : !(a > 0) && (open && !asks.some((x) => x.line === n)
+                    ? <button type="button" onClick={() => setPricing(pricing === n ? null : n)} aria-expanded={pricing === n} className="-my-1 h-8 rounded-full border-0 bg-white px-3 text-[0.875rem] font-semibold text-forest">{L({ en: 'Add price', hi: 'दाम डालें', hinglish: 'Daam daalein' })}</button>
+                    : <span className="font-semibold text-sub">{L({ en: 'price?', hi: 'दाम?', hinglish: 'daam?' })}</span>)}
+              </div>
+              {pricing === n && amt == null && open && (
+                <div className="pt-2"><Ask label={L({ en: `Price of ${(i.name || i.product?.name || '').split(' (')[0]}`, hi: `${(i.name || i.product?.name || '').split(' (')[0]} का दाम`, hinglish: `${(i.name || i.product?.name || '').split(' (')[0]} ka daam` })} prefix="₹" inputMode="decimal" onSubmit={(v) => { const x = Number(v); if (x > 0) { setPricing(null); set(() => priceLine(p, n, x)); } }} /></div>
+              )}
               </div>
             );
           })}
@@ -224,27 +530,30 @@ function Slip({ c, app }) {
 
       {asks.map((i, n) => (
         <div key={n} className="flex flex-col gap-2 rounded-[18px] bg-[#FFF4EE] p-3">
-          <span className="text-[0.875rem] font-semibold text-udh-deep">{L(i.message)}</span>
+          {/* the headline already asks it when this is the only question */}
+          {(asks.length > 1 || !app.talk.line || tr(app.talk.line, app.lang) !== L(i.message)) && <span className="text-[0.875rem] font-semibold text-udh-deep">{L(i.message)}</span>}
           {i.field === 'customer' ? <CustomerPick app={app} p={p} onPick={(x) => set(() => { p.customer = x.id ? pickMatched(x) : { status: 'new', name: x.name }; dropIssues(p, 'customer'); })} />
             : i.field === 'amount' ? (
               <>
-                {i.options?.length > 0 && <div className="flex gap-1.5">{i.options.map((v) => <Chip key={v} onClick={() => set(() => { p.amount = v; dropIssues(p, 'amount'); })}>{inrR(v)}</Chip>)}</div>}
-                <Ask label={t('amount')} prefix="₹" inputMode="decimal" onSubmit={(v) => { const x = Number(v); if (x > 0) set(() => { p.amount = x; dropIssues(p, 'amount'); }); }} />
+                {i.options?.length > 0 && <div className="flex gap-1.5">{i.options.map((v) => <Chip key={v} onClick={() => set(() => answerAmount(p, v))}>{inrR(v)}</Chip>)}</div>}
+                <Ask key={`${i.code}-${i.line}`} label={i.code === 'bill_total_missing' ? L({ en: 'Bill total', hi: 'बिल का कुल', hinglish: 'Bill ka total' }) : i.line != null ? L({ en: 'Price of this item', hi: 'इस चीज़ का दाम', hinglish: 'Is cheez ka daam' }) : t('amount')} prefix="₹" inputMode="decimal" onSubmit={(v) => { const x = Number(v); if (x > 0) set(() => answerAmount(p, x)); }} />
               </>
             ) : i.field === 'type' ? (
-              <div className="flex flex-wrap gap-1.5">{ENTRY_TYPES.map((ty) => <Chip key={ty} onClick={() => set(() => { p.type = ty; dropIssues(p, 'type'); if ((ty === 'credit_sale' || ty === 'collection') && (!p.customer || p.customer.status === 'none')) p.customer = { status: 'missing' }; })}>{L(TYPE[ty])}</Chip>)}</div>
+              <div className="flex flex-wrap gap-1.5">{(i.options || ENTRY_TYPES).map((ty) => <Chip key={ty} onClick={() => set(() => { p.type = ty; dropIssues(p, 'type'); if ((ty === 'credit_sale' || ty === 'collection') && (!p.customer || p.customer.status === 'none')) p.customer = { status: 'missing' }; if (ty === 'credit_sale') p.payment_mode = 'credit'; })}>{i.options ? L(PERSON_TYPE[ty]) : L(TYPE[ty])}</Chip>)}</div>
             ) : i.field === 'quantity' ? (
               <Ask label="Quantity" inputMode="decimal" onSubmit={(v) => set(() => { p.quantity = Number(v); dropIssues(p, 'quantity'); })} />
             ) : null}
         </div>
       ))}
-      {notes.map((i, n) => <p key={n} className="m-0 flex gap-1.5 text-[0.8125rem] text-sub"><Info weight="duotone" className="mt-0.5 shrink-0" />{L(i.message)}</p>)}
+      {notes.map((i, n) => <p key={n} className="m-0 flex gap-1.5 text-[0.875rem] text-sub"><Info weight="duotone" className="mt-0.5 shrink-0" />{L(i.message)}</p>)}
 
       {c.state === 'failed' && <p role="alert" className="m-0 flex items-center gap-1.5 text-[0.875rem] font-semibold text-udh-ink"><Warning weight="bold" />{c.error || t('failed')}</p>}
       {open && (
         <div className="flex gap-2">
           {(c.state === 'failed' || !blk.length) && <PrimaryButton className="h-12 flex-1 text-[1rem]" onClick={() => save(c.id)}>{c.state === 'failed' ? <><ArrowsClockwise weight="bold" />{t('retry')}</> : <><Check weight="bold" />{t('save')}</>}</PrimaryButton>}
-          {blk.length > 0 && c.state !== 'failed' && <span className="flex-1 self-center text-[0.8125rem] text-sub">{L({ en: 'Answer above and it saves itself.', hi: 'ऊपर जवाब दीजिए, एंट्री अपने आप लिख जाएगी।', hinglish: 'Upar jawaab dijiye, entry apne aap likh jayegi.' })}</span>}
+          {blk.length > 0 && c.state !== 'failed' && <span className="flex-1 self-center text-[0.875rem] text-sub">{blk.every((f) => f === 'mode')
+            ? L({ en: 'Tap how they paid. It saves itself.', hi: 'भुगतान चुनिए, एंट्री अपने आप लिख जाएगी।', hinglish: 'Payment chuniye, entry apne aap likh jayegi.' })
+            : L({ en: 'Answer above and it saves itself.', hi: 'ऊपर जवाब दीजिए, एंट्री अपने आप लिख जाएगी।', hinglish: 'Upar jawaab dijiye, entry apne aap likh jayegi.' })}</span>}
           {p.type !== 'reverse' && <SmallButton label={t('edit')} onClick={() => app.openSheet('entry', { type: p.type || 'cash_sale', amount: p.amount, mode: p.payment_mode, customerId: p.customer?.status === 'matched' ? p.customer.id : '', newName: p.customer?.status === 'new' ? p.customer.name : '', category: p.category, date: p.business_date, replaces: c })}><PencilSimple weight="bold" /></SmallButton>}
           <SmallButton label={t('cancel')} onClick={() => set(() => { c.state = 'cancelled'; })}><X weight="bold" /></SmallButton>
         </div>
@@ -301,7 +610,7 @@ function CustomerPick({ app, p, onPick }) {
         {list.map((c) => (
           <button key={c.id} type="button" onClick={() => onPick(c)} className="flex w-full items-center gap-3 border-0 bg-transparent py-2.5 text-left">
             <Avatar name={c.name} size={40} />
-            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[1rem] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[0.8125rem] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
+            <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="text-[1rem] font-semibold">{c.name}{c.note ? ` · ${c.note}` : ''}</span><span className="text-[0.875rem] text-sub">{L({ en: 'Owes', hi: 'बाकी', hinglish: 'Baaki' })} {inr(c.balance_paise)}</span></span>
             <CaretRight weight="bold" className="text-faint" />
           </button>
         ))}
@@ -339,7 +648,7 @@ function Answer({ item, app }) {
         </div>
       )}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[0.8125rem] text-sub">{a.intent !== 'unknown_question' && a.intent !== 'not_tracked' ? `${t('fromRecords')}${item.engine?.startsWith('claude') ? ' · AI' : ''}` : ''}</span>
+        <span className="text-[0.875rem] text-sub">{a.intent !== 'unknown_question' && a.intent !== 'not_tracked' ? `${t('fromRecords')}${item.engine?.startsWith('claude') ? ' · AI' : ''}` : ''}</span>
         <button type="button" onClick={() => app.speak(a.text, { force: true })} className="flex h-10 items-center gap-1.5 rounded-full border-0 bg-paper px-3.5 text-[0.875rem] font-bold"><SpeakerHigh weight="duotone" />{L({ en: 'Hear again', hi: 'फिर सुनाओ', hinglish: 'Phir sunao' })}</button>
       </div>
     </div>
@@ -382,7 +691,7 @@ function Done({ app, saved, onClose }) {
       {canUndo && (
         <div className="mt-5 flex animate-in gap-2 [animation-delay:.56s]">
           <button type="button" onClick={() => { app.undoSave(last); onClose(); }} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-white px-4 text-[0.9375rem] font-bold shadow-card"><ArrowCounterClockwise weight="bold" />{t('undo')}</button>
-          <button type="button" onClick={() => { onClose(); app.openSheet('entry', editPayload(x)); }} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-white px-4 text-[0.9375rem] font-bold shadow-card"><PencilSimple weight="bold" />{t('edit')}</button>
+          <button type="button" onClick={() => { onClose(); app.openSheet(x.items?.length ? 'txn' : 'entry', x.items?.length ? x : editPayload(x)); }} className="flex h-11 items-center gap-1.5 rounded-full border-0 bg-white px-4 text-[0.9375rem] font-bold shadow-card"><PencilSimple weight="bold" />{t('edit')}</button>
         </div>
       )}
       <div className="absolute inset-x-4 bottom-[max(24px,env(safe-area-inset-bottom))] grid animate-in grid-cols-[1fr_1.4fr] gap-2.5 [animation-delay:.6s]">

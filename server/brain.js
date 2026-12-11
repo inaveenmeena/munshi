@@ -16,9 +16,10 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import * as L from './ledger.js';
-import { normalize } from './nlu/parse.js';
+import { normalize, paidSaid } from './nlu/parse.js';
 import { findNumbers } from './nlu/numbers.js';
 import { skeleton, transliterate } from './nlu/translit.js';
+export { paidSaid };
 import { istDate, addDays, dateLabel, isYmd } from './time.js';
 
 const MODEL = process.env.MUNSHI_LLM_MODEL || 'claude-haiku-5-5';
@@ -59,6 +60,8 @@ Bookkeeping meaning (be exact, this is money):
 
 Hard rules:
 - NEVER guess an amount. If it is not clearly spoken, use clarify (or amount_rupees null).
+- Goods sold with an amount but no word about payment: call propose_entries as cash_sale with payment_mode "cash". The app applies the shop's usual mode and shows a one-tap switch; do NOT clarify the payment mode.
+- A customer's name and an amount with no verb ("Ramesh 300") is credit_sale (udhaar). Do NOT clarify it. Money received from a customer always has a verb (diye, jama, de gaya).
 - Use customer_id from the customer list. If the person is not in the list, set customer_id null and new_customer_name to the spoken name. If two customers match, clarify which (mention their notes).
 - Answers: short, spoken style, in all three versions (hi = Devanagari Hindi, hinglish = Roman Hindi, en = English). Say the period ("aaj", "pichhle 7 din"). Use ₹ with Indian digit grouping. Sales are not profit; never state profit.
 - Mention a customer's note only to tell two people with the same name apart. Never invent dates or periods you did not look up.
@@ -97,19 +100,23 @@ ${recent || '(none)'}` };
 const DATE = { type: 'string', description: 'YYYY-MM-DD (IST)' };
 const NULLABLE_STR = { type: ['string', 'null'] };
 const NULLABLE_NUM = { type: ['number', 'null'] };
-const strict = (name, description, properties) => ({
-  name, description, strict: true,
+const strict = (name, description, properties, isStrict = true) => ({
+  name, description, ...(isStrict && { strict: true }),
   input_schema: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
 });
+// The API allows at most 16 nullable (union-typed) parameters across all strict tools in one
+// request, and propose_entries needs 15 of them. find_entries and fill are therefore not strict:
+// runTool and readFinal check their inputs by hand.
+const loose = (name, description, properties) => strict(name, description, properties, false);
 const TEXT3 = { hi: { type: 'string' }, hinglish: { type: 'string' }, en: { type: 'string' } };
 const ENTRY_TYPES = ['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase', 'stock_add', 'stock_set'];
 const CATS = ['rent', 'electricity', 'salary', 'transport', 'chai-nashta', 'repair', 'packaging', 'phone-internet', 'other'];
 
-const TOOLS = [
+export const TOOLS = [
   strict('get_summary', 'Totals for an inclusive date range: sales (cash/credit), collections, cash in, expenses, stock purchases.', { from: DATE, to: DATE }),
   strict('get_customer', "One customer's current balance, credit taken and repayments in a date range, and recent entries.", { customer_id: { type: 'string' }, from: DATE, to: DATE }),
   strict('list_debtors', 'All customers who owe money, highest first.', {}),
-  strict('find_entries', 'Saved entries in a date range, optionally filtered by type and customer. Newest first, max 30.', {
+  loose('find_entries', 'Saved entries in a date range, optionally filtered by type and customer. Newest first, max 30.', {
     from: DATE, to: DATE, type: { anyOf: [{ type: 'string', enum: ['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase'] }, { type: 'null' }] }, customer_id: NULLABLE_STR,
   }),
   strict('expenses_by_category', 'Spending by category (expense categories plus stock purchases) in a date range.', { from: DATE, to: DATE }),
@@ -152,7 +159,7 @@ const TOOLS = [
   strict('answer', 'FINAL. Spoken answer to a question, in three versions. Only use numbers from the snapshot or tool results.', TEXT3),
   strict('clarify', 'FINAL. Ask one short question when something essential is missing or ambiguous.', { ...TEXT3, field: { type: 'string', enum: ['amount', 'customer', 'type', 'other'] } }),
   strict('command', 'FINAL. A control word for the pending slip.', { command: { type: 'string', enum: ['confirm', 'cancel', 'undo_last'] } }),
-  strict('fill', 'FINAL. The shopkeeper answered the pending slip\'s question.', {
+  loose('fill', 'FINAL. The shopkeeper answered the pending slip\'s question.', {
     amount_rupees: NULLABLE_NUM, customer_id: NULLABLE_STR, new_customer_name: NULLABLE_STR,
     type: { anyOf: [{ type: 'string', enum: ['cash_sale', 'credit_sale'] }, { type: 'null' }] },
   }),
@@ -185,7 +192,7 @@ function runTool(db, name, input, today) {
     case 'find_entries': {
       const [f, t] = clampRange(input.from, input.to, today);
       return L.listTransactions(db, { from: f, to: t, customer_id: input.customer_id || undefined, limit: 200 })
-        .filter((x) => x.type !== 'reversal' && !x.reversed_by_id && (!input.type || x.type === input.type))
+        .filter((x) => x.type !== 'reversal' && !x.reversed_by_id && (typeof input.type !== 'string' || x.type === input.type))
         .slice(0, 30)
         .map((x) => ({ date: x.business_date, type: x.type, amount: R(x.amount_paise), customer: x.customer_name, category: x.category }));
     }
@@ -256,6 +263,7 @@ function collectNumbers(v, set) {
 // ------------------------------------------------------------------ checker
 
 const MSG = {
+  mode_unclear: { hi: 'पैसे कैसे दिए — नकद, UPI या उधार?', hinglish: 'Paise kaise diye — cash, UPI ya udhaar?', en: 'How did they pay — cash, UPI or udhaar?' },
   amount_unheard: { hi: 'यह रकम आपकी बात में सुनाई नहीं दी — कितने रुपये?', hinglish: 'Yeh rakam aapki baat mein sunai nahi di — kitne rupaye?', en: 'I did not hear this amount in what you said — how much?' },
   customer_missing: { hi: 'किस ग्राहक का? नाम बताइए।', hinglish: 'Kis customer ka? Naam bataiye.', en: 'Which customer? Please say the name.' },
   customer_new: { hi: 'यह नया ग्राहक है — खाता नया खुलेगा।', hinglish: 'Yeh naya customer hai — naya khata khulega.', en: 'New customer — a new khata will be opened.' },
@@ -424,7 +432,7 @@ function finalize(db, use, { text, today, rules, seen, toolData, context, ctx })
       const c = input.customer_id && ctx.customers.find((x) => x.id === input.customer_id);
       if (c) fill.customer = { id: c.id, name: c.name };
       else if (input.new_customer_name && spokenName(input.new_customer_name, text)) fill.customer = { new_name: input.new_customer_name };
-      if (input.type) fill.type = input.type;
+      if (['cash_sale', 'credit_sale'].includes(input.type)) fill.type = input.type;
       return Object.keys(fill).length ? { kind: 'fill', fill, engine } : null;
     }
     case 'clarify':
@@ -453,6 +461,15 @@ function finalize(db, use, { text, today, rules, seen, toolData, context, ctx })
         }
         return p;
       });
+      // nothing said about payment: the shop's usual mode, saved with a one-tap switch
+      // (same rule as the rules engine's settleMode; a counter does not stop to ask)
+      if (!paidSaid(text)) {
+        for (const p of proposals) {
+          if (p.type !== 'cash_sale') continue;
+          p.payment_mode = L.usualPayMode(db);
+          p.issues.push(iss('mode', 'mode_assumed', false, { hi: 'भुगतान नहीं बोला, सामान्य तरीका लगाया।', hinglish: 'Payment nahi bola, usual mode lagaya.', en: 'Payment not said, used the usual mode.' }));
+        }
+      }
       return proposals.length ? { kind: 'proposals', proposals, engine } : null;
     }
     default:

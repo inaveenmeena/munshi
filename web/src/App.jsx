@@ -5,9 +5,9 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { House, BookOpenText, Package, ChartBar, Plus, WifiSlash, ArrowsClockwise } from '@phosphor-icons/react';
-import { STR, TYPE, LANGS, tr } from './i18n.js';
+import { STR, TYPE, LANGS, tr, defaultLang, defaultSpeech } from './i18n.js';
 import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store, buzz, deviceName, billNo, editPayload } from './lib.js';
-import { pickEngine, listen, say, stopSpeaking } from './voice.js';
+import { pickEngine, listen, say, stopSpeaking, tick } from './voice.js';
 import { Home, Khata, Customer, Stock, OrderList, Stats, Sales, CloseDay, DayClosed, Settings } from './Screens.jsx';
 import { Talk } from './Talk.jsx';
 import { Sheets } from './Sheets.jsx';
@@ -16,17 +16,45 @@ import { useToast, Bars, cx, initials } from './ui.jsx';
 
 const MONEY = new Set(['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase']);
 
+export const isStock = (p) => p.type === 'stock_set' || p.type === 'stock_add';
+
 export function blockers(p) {
   const b = [];
   if (p.type === 'reverse') return b;
   if (!p.type) b.push('type');
-  if (MONEY.has(p.type) && !(p.amount > 0)) b.push('amount');
+  if (MONEY.has(p.type) && (!(p.amount > 0) || (p.issues || []).some((i) => i.blocking && i.field === 'amount'))) b.push('amount'); // missing, or an unusual amount to confirm
   if ((p.type === 'credit_sale' || p.type === 'collection') && !['matched', 'new'].includes(p.customer?.status)) b.push('customer');
   if ((p.issues || []).some((i) => i.blocking && i.field === 'mode')) b.push('mode');
   if ((p.type === 'stock_set' || p.type === 'stock_add') && (p.quantity == null || !(p.quantity >= 0))) b.push('quantity');
   if ((p.type === 'stock_set' || p.type === 'stock_add') && !p.product) b.push('product');
   return b;
 }
+const r2 = (n) => Math.round(n * 100) / 100;
+const lineName = (l) => String(l.name || l.product?.name || '').split(' (')[0];
+
+/**
+ * Price one line of a bill. When every line has a price the total is their sum; when one line
+ * is left the slip asks for that line; with more left it still asks for the bill total.
+ */
+export function priceLine(p, n, x) {
+  p.items = p.items.map((l, k) => (k === n ? { ...l, amount: x, rate: l.quantity ? r2(x / l.quantity) : null } : l));
+  const open = p.items.map((l, k) => (l.amount == null && l.amount_paise == null ? k : -1)).filter((k) => k >= 0);
+  if (open.length === 0) { p.amount = r2(p.items.reduce((a, l) => a + (l.amount ?? l.amount_paise / 100), 0)); dropIssues(p, 'amount'); return; }
+  if (open.length === 1 && p.amount == null) {
+    const l = p.items[open[0]];
+    const w = `${lineName(l)}${l.quantity != null ? ` (${+Number(l.quantity).toFixed(2)}${l.unit ? ' ' + l.unit : ''})` : ''}`;
+    dropIssues(p, 'amount');
+    p.issues.push({ field: 'amount', code: 'item_price_missing', blocking: true, line: open[0], message: { hi: `${w} के कितने रुपये?`, hinglish: `${w} ke kitne rupaye?`, en: `How much for ${w}?` } });
+  }
+}
+
+/** The answer to the slip's amount question: one line's price if it asked for a line, else the total. */
+export function answerAmount(p, x) {
+  const ask = (p.issues || []).find((i) => i.blocking && i.field === 'amount' && i.line != null);
+  if (ask && p.items?.[ask.line]) priceLine(p, ask.line, x);
+  else { p.amount = x; dropIssues(p, 'amount'); }
+}
+
 export function dropIssues(p, field) {
   p.issues = (p.issues || []).filter((i) => !(i.field === field && (i.blocking || i.code === 'customer_fuzzy' || i.code === 'collection_exceeds')));
 }
@@ -36,12 +64,15 @@ const TABS = ['home', 'khata', 'stock', 'stats'];
 const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home' };
 
 export function App() {
-  const [lang, setLangState] = useState(() => store.get('lang', 'en'));
+  // remembered choice, else a guess from the device (stored so dates and numbers follow it too)
+  const [lang, setLangState] = useState(() => { const saved = store.get('lang', null); if (saved && store.get('langChosen', false)) return saved; const d = defaultLang(); store.set('lang', d); return d; });
   const [muted, setMuted] = useState(() => store.get('muted', false));
   const [bigText, setBigText] = useState(() => store.get('bigText', false));
   // Larger text for older eyes: every font size is in rem, so the root size scales all text.
-  useEffect(() => { document.documentElement.style.fontSize = bigText ? '112.5%' : ''; }, [bigText]);
+  useEffect(() => { document.documentElement.style.fontSize = bigText ? '125%' : ''; }, [bigText]);
   const [shop, setShopState] = useState(() => store.get('shop', ''));
+  // The shop's UPI ID, for the pay link in udhaar reminders. Kept on this phone only.
+  const [upi, setUpiState] = useState(() => store.get('upi', ''));
   // Where the shopkeeper is: a bottom-bar tab, or a screen pushed on top of one.
   const [screen, setRoute] = useState({ name: 'home' });
   const go = (name, params = {}) => setRoute({ name: name === 'entries' ? 'sales' : name === 'hisaab' ? 'stats' : name, ...params });
@@ -69,13 +100,26 @@ export function App() {
   const closeTimer = useRef(null);
   // Bumped when Talk is closed: words heard or understood after that are dropped, never saved.
   const turnGen = useRef(0);
+  // Counter mode: after a save the mic opens again by itself, a tick replaces the spoken
+  // readback, and the saved entries stay listed with one-tap fixes. hold: the shopkeeper
+  // paused it (orb tap) or closed the screen. misses: turns with nothing heard in a row.
+  const [counterOn, setCounterState] = useState(() => store.get('counter', true));
+  const setCounter = (v) => { setCounterState(v); store.set('counter', v); };
+  // Tap to start, tap again when done (default). Off: Munshi ends the turn on a pause.
+  const [tapStop, setTapStopState] = useState(() => store.get('tapStop', true));
+  const setTapStop = (v) => { setTapStopState(v); store.set('tapStop', v); };
+  const counter = useRef({ log: [], hold: false, misses: 0 });
   // Only the newest refresh() may write data, so a slow older one cannot hide a new entry.
   const refreshSeq = useRef(0);
 
   const t = (k, vars) => tr(STR[k], lang, vars);
   const L = (obj, vars) => tr(obj, lang, vars);
-  const setLang = (l) => { setLangState(l); store.set('lang', l); };
-  const speechLang = LANGS.find((x) => x.id === lang)?.speech || 'hi-IN';
+  // only a language the shopkeeper picked sticks; one we guessed follows the default
+  const setLang = (l) => { setLangState(l); store.set('lang', l); store.set('langChosen', true); };
+  // speech language: the shopkeeper's own choice, else it follows the screen (see SPEECH)
+  const [speechPick, setSpeechPick] = useState(() => store.get('speech', null));
+  const speechLang = speechPick || defaultSpeech(lang);
+  const setSpeechLang = (v) => { setSpeechPick(v); store.set('speech', v); };
 
   const toast = useToast();
   const showToast = (msg, error = false) => toast({ text: msg, error });
@@ -150,6 +194,7 @@ export function App() {
   function openTalk() { talk.current.open = true; bump(); }
   function beginTurn() {
     clearTimeout(closeTimer.current);
+    if (!talk.current.open) talk.current.stockMode = false;
     if (!unresolved().length) { talk.current.feed = []; talk.current.line = null; }
     openTalk();
   }
@@ -160,9 +205,11 @@ export function App() {
     setMic('idle');
     const p = pending();
     p.forEach((c) => { c.state = 'cancelled'; });
+    const dropped = !!talk.current.bill?.lines.length;
     talk.current = { open: false, feed: [], line: null };
+    counter.current = { log: [], hold: false, misses: 0 };
     bump();
-    if (p.length) showToast(t('cancelled'));
+    if (p.length || dropped) showToast(t('cancelled'));
   }
   function remember(textObj) {
     const s = typeof textObj === 'string' ? textObj : textObj?.hinglish || textObj?.en;
@@ -179,6 +226,8 @@ export function App() {
     setMic('processing');
     const p = pending().find((c) => blockers(c.p).length) || pending()[0];
     const context = {
+      stock: !!talk.current.stockMode || undefined,
+      bill: talk.current.bill?.lines.length ? true : undefined,
       lastCustomerId: ctx.current.lastCustomerId,
       pending: p ? { issues: (p.p.issues || []).filter((i) => i.blocking).map((i) => ({ field: i.field, code: i.code, blocking: true })).concat(blockers(p.p).map((f) => ({ field: f, blocking: true }))), customer: p.p.customer, type: p.p.type, amount: p.p.amount } : null,
       recent: ctx.current.turns.slice(-6),
@@ -193,6 +242,7 @@ export function App() {
     } catch (e) {
       if (gen !== turnGen.current) return;
       setMic('idle');
+      clearPreview();
       const msg = e.network ? STR.offlineBanner : { hi: e.message, hinglish: e.message, en: e.message };
       addBot(msg, { error: true, retry: { text, source } });
       speak(msg);
@@ -200,7 +250,10 @@ export function App() {
     }
     if (gen !== turnGen.current) return; // closed while Munshi was reading it
     setMic('idle');
+    // the real lines replace the ones shown while speaking, in the same render
+    preview.current.lines = []; preview.current.held = false; preview.current.text = '';
     route(r, text, source);
+    bump();
   }
 
   function route(r, text, source) {
@@ -216,6 +269,15 @@ export function App() {
       return;
     }
     if (r.kind === 'proposals') {
+      // On the listening screen a sale is noted on the open bill, not saved: the bill grows as
+      // they speak, prices can be fixed with a tap, and "Lodge bill" writes it once.
+      if (billing(source) && r.proposals.length && r.proposals.every(billLine)) {
+        r.proposals.forEach((p) => addToBill(p, text));
+        if (!muted) tick();
+        bump();
+        nextInCounter();
+        return;
+      }
       const added = r.proposals.map((p) => {
         const c = { kind: 'card', id: rid(), p, state: 'pending', request_id: rid(), source, transcript: text, engine: r.engine };
         if (p.customer?.status === 'matched') ctx.current.lastCustomerId = p.customer.id;
@@ -226,11 +288,82 @@ export function App() {
       // Clear entries are written at once (no confirm step); unclear ones get one question.
       const unclear = added.filter((c) => blockers(c.p).length);
       added.filter((c) => !blockers(c.p).length).forEach((c) => save(c.id));
+      // Stock lives on the Maal page: a stock change said anywhere is saved and shown there
+      if (added.length && added.every((c) => isStock(c.p)) && !unclear.length && screen.name !== 'stock') {
+        counter.current.hold = true;
+        go('stock', { highlight: added[0].p.product?.id });
+      }
       if (unclear.length) askFor(unclear[0].p);
       return;
     }
     addBot(STR.notUnderstood, { error: true });
     speak(STR.notUnderstood);
+  }
+
+  // ---------------------------------------------------------------- the open bill
+  const billing = (source) => counterOn && talk.current.open && !talk.current.stockMode && (source === 'voice' || source === 'typed');
+  const PRICE_ASK = new Set(['amount_missing', 'item_price_missing', 'bill_total_missing', 'amount_unusual', 'amount_ambiguous']);
+  /** A sale the bill can take: goods or an amount, nothing to ask but a price. */
+  function billLine(p) {
+    const explicitUdhaar = p.type === 'credit_sale' && ['matched', 'new'].includes(p.customer?.status) && !(p.issues || []).some((i) => i.code === 'type_assumed');
+    if (p.type !== 'cash_sale' && !explicitUdhaar) return false;
+    if ((p.issues || []).some((i) => i.blocking && !PRICE_ASK.has(i.code) && i.field !== 'mode')) return false;
+    return p.amount != null || !!p.items?.length || !!p.product;
+  }
+  const lineId = () => rid();
+  /** The bill lines one sale proposal stands for. */
+  function linesOf(p) {
+    const check = (p.issues || []).some((i) => i.code === 'amount_unusual' || i.code === 'amount_ambiguous');
+    const amt = (p.issues || []).some((i) => i.code === 'amount_ambiguous') ? null : p.amount;
+    let add;
+    if (p.items?.length && amt != null && p.items.some((i) => i.amount == null)) {
+      // "2 kilo cheeni aur 1 Maggi, 110": one price for the lot
+      add = [{ id: lineId(), name: p.items.map((i) => `${i.quantity ?? ''} ${String(i.name || i.product?.name || '').split(' (')[0]}`.trim()).join(', '), items: p.items, amount: amt, check }];
+    } else if (p.items?.length) {
+      add = p.items.map((i) => ({ id: lineId(), name: i.name || i.product?.name, product: i.product || null, quantity: i.quantity ?? null, unit: i.unit || i.product?.unit || null, amount: i.amount ?? null, learned: !!i.learned, check }));
+    } else if (p.product) {
+      add = [{ id: lineId(), name: p.product.name, product: p.product, quantity: p.quantity ?? null, unit: p.unit || p.product.unit || null, amount: amt, learned: (p.issues || []).some((i) => i.code === 'price_learned'), check }];
+    } else {
+      add = [{ id: lineId(), name: tr({ hi: 'सामान', hinglish: 'Saamaan', en: 'Goods', ta: 'Goods' }, lang), amount: amt, check }];
+    }
+    return add;
+  }
+  function addToBill(p, text) {
+    const b = talk.current.bill || (talk.current.bill = { lines: [], mode: null, modeSaid: false, customer: null, texts: [] });
+    b.texts.push(text);
+    for (const l of linesOf(p)) {
+      // "atta 45" after "1 kilo atta": the price of the line already there, not a second line
+      const same = l.product && l.amount != null && b.lines.find((x) => x.product?.id === l.product.id && x.amount == null && (l.quantity == null || x.quantity == null || x.quantity === l.quantity));
+      if (same) same.amount = l.amount; else b.lines.push(l);
+    }
+    const said = p.payment_mode && !(p.issues || []).some((i) => i.code === 'mode_assumed' || i.code === 'mode_unclear');
+    if (p.type === 'credit_sale') { b.mode = 'udhaar'; b.modeSaid = true; b.customer = p.customer; }
+    else if (said) { b.mode = p.payment_mode === 'credit' ? 'udhaar' : p.payment_mode; b.modeSaid = true; }
+    else if (!b.mode) b.mode = p.payment_mode === 'upi' ? 'upi' : 'cash';
+  }
+  const billTotal = (b) => Math.round((b?.lines || []).reduce((a, l) => a + (l.amount || 0), 0) * 100) / 100;
+  const billReady = (b) => !!b?.lines.length && b.lines.every((l) => l.amount > 0) && (b.mode !== 'udhaar' || ['matched', 'new'].includes(b.customer?.status));
+  /** Change the open bill; `create` starts one when there is none (an item added by hand). */
+  function editBill(fn, create = false) {
+    if (!talk.current.bill && create) talk.current.bill = { lines: [], mode: 'cash', modeSaid: false, customer: null, texts: [] };
+    const b = talk.current.bill; if (!b) return; fn(b); if (!b.lines.length) talk.current.bill = null; bump();
+  }
+  /** Write the whole bill as one sale with one way of paying. */
+  function lodgeBill() {
+    const b = talk.current.bill;
+    if (!billReady(b)) return;
+    if (listener.current) { listener.current.abort(); listener.current = null; setMic('idle'); }
+    counter.current.hold = false;
+    const items = b.lines.flatMap((l) => (l.items ? l.items.map((i) => ({ ...i, amount: null, rate: null })) : [{ product: l.product, name: l.name, quantity: l.quantity, unit: l.unit, amount: l.amount, rate: l.quantity ? Math.round((l.amount / l.quantity) * 100) / 100 : null }]));
+    const udhaar = b.mode === 'udhaar';
+    const p = {
+      type: udhaar ? 'credit_sale' : 'cash_sale', payment_mode: udhaar ? 'credit' : b.mode, amount: billTotal(b), items,
+      customer: udhaar ? b.customer : { status: 'none' }, business_date: undefined, issues: b.lines.some((l) => l.check || l.learned) ? [{ code: 'checked_on_bill', field: 'amount', blocking: false }] : [],
+    };
+    const c = { kind: 'card', id: rid(), p, state: 'pending', request_id: rid(), source: 'voice', transcript: b.texts.join(' · '), engine: 'bill' };
+    talk.current.bill = null;
+    feed().push(c);
+    save(c.id);
   }
 
   /** Munshi asks only when unsure: speak the one missing or ambiguous detail. */
@@ -246,6 +379,8 @@ export function App() {
   }
 
   function command(cmd) {
+    if (cmd === 'confirm' && talk.current.bill?.lines.length) { if (billReady(talk.current.bill)) lodgeBill(); else speak({ hi: 'पहले सबका दाम डालिए।', hinglish: 'Pehle sabka daam daaliye.', en: 'Add every price first.' }); return; }
+    if (cmd === 'cancel' && talk.current.bill?.lines.length) { talk.current.bill = null; addBot(STR.cancelledAll); speak(STR.cancelledAll); return; }
     if (cmd === 'confirm') {
       const ready = pending().filter((c) => !blockers(c.p).length);
       if (!ready.length) { addBot(STR.nothingPending); return; }
@@ -278,7 +413,7 @@ export function App() {
     const card = pending().find((c) => blockers(c.p).length) || pending()[0];
     if (!card) { addBot(STR.notUnderstood, { error: true }); return; }
     const p = card.p;
-    if (f.amount != null) { p.amount = f.amount; dropIssues(p, 'amount'); }
+    if (f.amount != null) answerAmount(p, f.amount);
     if (f.customer) {
       p.customer = f.customer.new_name ? { status: 'new', name: f.customer.new_name } : { status: 'matched', id: f.customer.id, name: f.customer.name };
       dropIssues(p, 'customer');
@@ -326,6 +461,16 @@ export function App() {
       bump();
       buzz([20, 60, 20]);
       await refresh();
+      const fromVoice = c.source === 'voice' || c.source === 'typed';
+      if (counterOn && fromVoice && talk.current.open && p.type !== 'reverse') {
+        counter.current.log.unshift(c);
+        counter.current.log = counter.current.log.slice(0, 30);
+        if (isStock(p) && !talk.current.stockMode) { speak(savedLine(c)); closeAfterStock(); return; }
+        if (!muted) tick();
+        bump();
+        nextInCounter();
+        return;
+      }
       speak(savedLine(c));
       // Undo stays available for 6 s even after the sheet closes (reversal, never a delete).
       if (c.saved && !talk.current.open) {
@@ -350,6 +495,40 @@ export function App() {
       buzz(250);
       speak({ hi: 'सेव नहीं हुआ। ' + e.message, hinglish: 'Save nahi hua. ' + e.message, en: 'Not saved. ' + e.message });
     }
+  }
+
+  /** Counter mode: once nothing in this turn is waiting for an answer, listen for the next one. */
+  function nextInCounter() {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => {
+      if (!talk.current.open || counter.current.hold || unresolved().length || listener.current) return;
+      startListening();
+    }, 250);
+  }
+  function closeAfterStock() {
+    clearTimeout(closeTimer.current);
+    closeTimer.current = setTimeout(() => { if (!unresolved().length) closeTalk(); }, 1400);
+  }
+
+  /** One-tap fix on a saved line: cash <-> UPI, or udhaar -> paise aaye. A correction (the
+   *  original stays in the record), never an edit in place. */
+  async function switchSaved(c, changes) {
+    const x = c.saved;
+    if (!x || x.reversed) return;
+    try {
+      const res = await api(`/api/transactions/${x.id}/correct`, { method: 'POST', body: { request_id: rid(), reason: 'Counter switch', changes } });
+      c.saved = res.transaction;
+      c.p = { ...c.p, type: res.transaction.type, payment_mode: res.transaction.payment_mode, issues: (c.p.issues || []).filter((i) => !/_assumed$/.test(i.code)) };
+      c.afterBalance = res.customer?.balance_paise ?? c.afterBalance;
+      buzz(20); bump(); await refresh();
+    } catch (e) { showToast(e.message); }
+  }
+
+  /** A saved line changed from its detail sheet (price, how they paid, removed): show the new one. */
+  function replaceSaved(c, tx) {
+    c.saved = tx;
+    if (!tx.reversed) c.p = { ...c.p, type: tx.type, payment_mode: tx.payment_mode, amount: tx.amount_paise / 100, items: tx.items?.length > 1 ? tx.items : c.p.items, issues: (c.p.issues || []).filter((i) => !/_assumed$/.test(i.code)) };
+    bump();
   }
 
   /** "Cheeni (Sugar): 10 kg left" after a sale took it out of stock. */
@@ -439,6 +618,47 @@ export function App() {
   function onMic() {
     if (mic === 'listening') { listener.current?.stop(); return; }
     if (mic === 'processing') return;
+    counter.current.hold = false;
+    counter.current.misses = 0;
+    startListening();
+  }
+  /** The Maal page's own mic: every sentence is a stock count ("Maggi 20", "cheeni khatam"). */
+  function onStockMic() {
+    if (!talk.current.open) { talk.current.feed = []; openTalk(); }
+    talk.current.stockMode = true;
+    onMic();
+  }
+  /** Orb tap in counter mode: pause listening without closing; tap again to go on.
+   *  With tap-to-stop, the tap while listening means "done": write it, then listen for the next. */
+  function pauseCounter() {
+    if (mic === 'listening' && tapStop) { listener.current?.stop(); return; }
+    if (mic === 'listening') { counter.current.hold = true; listener.current?.abort(); listener.current = null; setMic('idle'); bump(); return; }
+    onMic();
+  }
+  // ---------------------------------------------------------------- live bill while speaking
+  // The words heard so far are read by the rules (free, ~ms) and shown as lines on the bill
+  // as they are spoken. Nothing is kept from this: the final words make the real lines.
+  const preview = useRef({ seq: 0, timer: null, lines: [], text: '' });
+  function clearPreview() { clearTimeout(preview.current.timer); preview.current.seq++; preview.current.held = false; if (preview.current.lines.length) { preview.current.lines = []; bump(); } preview.current.text = ''; }
+  /** The last words are final and being read properly: keep what is on the bill until that reading lands. */
+  function holdPreview() { clearTimeout(preview.current.timer); preview.current.seq++; preview.current.held = true; }
+  function hearLive(txt, gen) {
+    const words = String(txt || '').replace(/…/g, '').trim();
+    if (!billing('voice') || preview.current.held || words.length < 3 || words === preview.current.text) return;
+    clearTimeout(preview.current.timer);
+    preview.current.timer = setTimeout(async () => {
+      const seq = ++preview.current.seq;
+      preview.current.text = words;
+      try {
+        const r = await api('/api/understand/preview', { method: 'POST', body: { text: words, context: { bill: talk.current.bill?.lines.length ? true : undefined, lastCustomerId: ctx.current.lastCustomerId } } });
+        if (seq !== preview.current.seq || gen !== turnGen.current || !listener.current) return;
+        preview.current.lines = r.kind === 'proposals' ? r.proposals.filter(billLine).flatMap(linesOf).map((l) => ({ ...l, hearing: true })) : [];
+        bump();
+      } catch { /* the preview is a nicety; the final words still count */ }
+    }, 250);
+  }
+
+  function startListening() {
     stopSpeaking();
     if (engine === 'none') { beginTurn(); addBot(STR.noSpeech, { error: true }); speak(STR.noSpeech); return; }
     beginTurn();
@@ -446,16 +666,24 @@ export function App() {
     buzz(30);
     setLive('');
     const gen = turnGen.current;
-    listener.current = listen(engine, speechLang, {
-      onInterim: (txt) => setLive(txt),
-      onFinal: (r) => gen === turnGen.current && handleUtterance(r.text, 'voice', r.engine === 'sarvam' ? `Sarvam · ${r.language || ''}` : r.language, r.english),
+    const ctl = listen(engine, speechLang, {
+      onInterim: (txt) => { setLive(txt); hearLive(txt, gen); },
+      onFinal: (r) => { counter.current.misses = 0; holdPreview(); if (gen === turnGen.current) handleUtterance(r.text, 'voice', r.engine === 'sarvam' ? `Sarvam · ${r.language || ''}` : r.language, r.english); },
       onError: (msg) => {
         const denied = /permission|ijaazat|allow/i.test(msg);
+        // counter mode: a quiet moment is not an error; after two in a row, stop and wait for a tap
+        if (!denied && counterOn && counter.current.log.length && /sunai nahi/i.test(msg) && ++counter.current.misses < 3) { counter.current.quiet = true; return; }
         addBot(denied ? STR.micBlocked : { hi: msg, hinglish: msg, en: msg }, { error: true });
         speak(denied ? STR.micBlocked : { hi: msg, hinglish: msg, en: msg });
       },
-      onEnd: () => setMic((m) => (m === 'listening' ? 'idle' : m)),
-    });
+      onEnd: () => {
+        if (listener.current === ctl) listener.current = null;
+        if (!preview.current.held) clearPreview();
+        setMic((m) => (m === 'listening' ? 'idle' : m));
+        if (counter.current.quiet) { counter.current.quiet = false; if (gen === turnGen.current) nextInCounter(); }
+      },
+    }, { manual: tapStop });
+    listener.current = ctl;
   }
 
   // ---------------------------------------------------------------- mood of Munshi
@@ -474,8 +702,9 @@ export function App() {
 
   const app = {
     shop, setShop: (v) => { setShopState(v); store.set('shop', v); },
-    lang, setLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
-    onMic, handleUtterance, save, post, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
+    upi, setUpi: (v) => { setUpiState(v); store.set('upi', v); },
+    lang, setLang, speechLang, setSpeechLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
+    onMic, onStockMic, replaceSaved, bill: talk.current.bill, hearing: preview.current.lines, billTotal, billReady, editBill, lodgeBill, stockMode: !!talk.current.stockMode, screen, pauseCounter, counterOn, setCounter, tapStop, setTapStop, counterLog: counter.current.log, switchSaved, handleUtterance, save, post, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
     setTab, go, route: screen, talk: talk.current, bump, ctx: ctx.current, beginTurn,
     bigText, setBigText: (v) => { setBigText(v); store.set('bigText', v); },
@@ -487,7 +716,8 @@ export function App() {
   const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
   const Screen = SCREENS[screen.name] || Home;
   const showNav = TABS.includes(screen.name);
-  const nav = [['home', House, L({ en: 'Home', hi: 'होम', hinglish: 'Home', ta: 'முகப்பு' })], ['khata', BookOpenText, L({ en: 'Khata', hi: 'खाता', hinglish: 'Khata', ta: 'கணக்கு' })], null, ['stock', Package, L({ en: 'Stock', hi: 'माल', hinglish: 'Stock', ta: 'சரக்கு' })], ['stats', ChartBar, L({ en: 'Stats', hi: 'हिसाब', hinglish: 'Stats', ta: 'புள்ளிவிவரம்' })]];
+  // visible words under the icons, the same words as the page titles
+  const nav = [['home', House, L({ en: 'Home', hi: 'घर', hinglish: 'Ghar', ta: 'முகப்பு' })], ['khata', BookOpenText, L({ en: 'Khata', hi: 'खाता', hinglish: 'Khata', ta: 'கணக்கு' })], null, ['stock', Package, L({ en: 'Stock', hi: 'माल', hinglish: 'Maal', ta: 'சரக்கு' })], ['stats', ChartBar, L({ en: 'Stats', hi: 'हिसाब', hinglish: 'Hisaab', ta: 'கணக்கீடு' })]];
   const ni = nav.findIndex((n) => n && n[0] === tab);
   const touchMode = mode === 'touch';
   const micAction = touchMode ? () => app.openSheet('touch', {}) : onMic;
@@ -511,13 +741,14 @@ export function App() {
         // Floating dark bar: four tabs around the lime mic (or + in Touch mode).
         <nav aria-label={L({ en: 'Sections', hi: 'हिस्से', hinglish: 'Sections' })} className="fixed inset-x-0 bottom-[max(20px,env(safe-area-inset-bottom))] z-20 mx-auto max-w-[480px] px-5">
           <div className="relative grid h-[72px] grid-cols-5 items-center rounded-full bg-[rgba(15,31,23,.94)] shadow-nav backdrop-blur-[16px]">
-            {ni >= 0 && <span aria-hidden="true" className="absolute top-3 size-12 rounded-full bg-lime/16 transition-[left] duration-[400ms] ease-[cubic-bezier(.2,.9,.3,1.1)]" style={{ left: `calc(${ni} * 20% + 10% - 24px)` }} />}
+            {ni >= 0 && <span aria-hidden="true" className="absolute top-[9px] h-[54px] w-[62px] rounded-[22px] bg-lime/16 transition-[left] duration-[400ms] ease-[cubic-bezier(.16,1,.3,1)]" style={{ left: `calc(${ni} * 20% + 10% - 31px)` }} />}
             {nav.map((n) => n ? (() => {
               const [key, I, label] = n; const on = tab === key;
               return (
-                <button key={key} type="button" aria-label={label} aria-current={on ? 'page' : undefined} onClick={() => setTab(key)}
-                  className={cx('relative grid h-[72px] place-items-center border-0 bg-transparent text-[1.375rem] transition-colors duration-300', on ? 'text-lime' : 'text-white/55')}>
-                  <I weight={on ? 'fill' : 'regular'} />
+                <button key={key} type="button" aria-current={on ? 'page' : undefined} onClick={() => setTab(key)}
+                  className={cx('relative flex h-[72px] flex-col items-center justify-center gap-0.5 border-0 bg-transparent transition-colors duration-300', on ? 'text-lime' : 'text-white/70')}>
+                  <I weight={on ? 'fill' : 'regular'} className="text-[1.3125rem]" aria-hidden="true" />
+                  <span className="max-w-full overflow-hidden px-0.5 text-[0.75rem] leading-none font-semibold text-ellipsis whitespace-nowrap">{label}</span>
                 </button>
               );
             })() : (

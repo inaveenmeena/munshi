@@ -1,10 +1,11 @@
-// Deterministic intent + entity extraction for shopkeeper speech.
+// Samajh ("understanding"): Munshi's rules engine. Deterministic intent + entity extraction
+// for shopkeeper speech; no model, no network, about a millisecond per sentence.
 // Input: transcript text (Hindi in Devanagari, Hinglish, simple English).
 // Output: structured *proposals*. Nothing here writes to the ledger; every
 // proposal goes to a confirmation card and then through ledger.validateEntry.
 
 import { transliterate, skeleton, hasDevanagari } from './translit.js';
-import { findNumbers, MONEY_AFTER, UNITS, parseLoneNumber } from './numbers.js';
+import { findNumbers, MONEY_AFTER, UNITS, parseLoneNumber, devanagariNumbers, wordValue } from './numbers.js';
 import { istDate, addDays, dateLabel } from '../time.js';
 
 // ----------------------------------------------------------------- helpers
@@ -12,16 +13,50 @@ import { istDate, addDays, dateLabel } from '../time.js';
 const FILLERS = /\b(umm+|hmm+|uh+|accha|achha|acha|arre|are|bhai sahab|bhaiya|ji haan|toh|to|na|yaar|matlab|basically|please|plij)\b/g;
 
 export function normalize(text) {
-  let s = String(text || '').normalize('NFC');
+  // Gujarati letters (speech-to-text sometimes switches script) sit 0x180 after their Devanagari twins
+  let s = String(text || '').normalize('NFC').replace(/[\u0A80-\u0AFF]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x180));
   const devanagari = hasDevanagari(s);
   s = s.replace(/(\d),(?=\d)/g, '$1'); // 4,500 -> 4500
-  s = s.replace(/₹\s*/g, ' rs ').replace(/(\d)\s*(rs|rupees?|k)\b/gi, '$1 $2');
+  s = s.replace(/₹\s*/g, ' rs ').replace(/\b(rs|inr)\.\s*/gi, ' rs ').replace(/(\d)\s*\/-/g, '$1 rs ').replace(/(\d)\s*(rs|rupees?|k)\b/gi, '$1 $2');
   s = s.replace(/(\d)(kg|kilo|g|gm|l|ltr)\b/gi, '$1 $2');
+  if (devanagari) s = devanagariNumbers(s.replace(/[।॥]/g, ' . '));
   s = transliterate(s);
-  s = skeleton(s.replace(/[।,!;:]/g, ' . '));
+  // a full stop is a token of its own ("41." -> "41 ."), a decimal point is not ("4.5")
+  s = skeleton(s.replace(/[।,!;:]/g, ' . ').replace(/\.(?!\d)/g, ' . '));
   s = s.replace(FILLERS, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\btol (do|dijiye|diya|diye)\b/g, 'diya'); // "tol do": weighed and given
+  // "... bas", "... theek hai", "... ho gaya" at the end only close the sentence
+  s = s.replace(/(\s|^)(bas( itna( hi)?)?|thik hai|ho gaya|bas itna)\s*$/, ' ').trim();
+  // "ek kaam karo", "ek minute": a figure of speech, not the number one
+  s = s.replace(/\bek (kam karo|kam kijiye|minat|minute|second|sekand)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  // speech-to-text repeats a word when the speaker stutters ("do do parle g", "10 10 packet")
+  s = s.split(' ').filter((t, i, a) => t !== a[i - 1] || t === '.').join(' ');
+  s = s.replace(/\byu pi ai\b/g, 'upi').replace(/\bji pe\b/g, 'gpay');
+  s = s.split(' ').map((t) => VERB_FORM[t] || LOANS[t] || t).join(' ');
+  s = quarterKilo(s);
   return { text: s, tokens: s.split(' ').filter(Boolean), devanagari };
 }
+
+// "paav" is a quarter kilo: "ek paav cheeni" = 0.25 kg, "do paav" = 0.5 kg, "pav kilo" = 0.25 kg.
+// Written as kilos so stock (kept in kg) and rates line up.
+const PAAV_COUNT = { ek: 1, ak: 1, do: 2, tin: 3, char: 4, panch: 5, chhe: 6 };
+function quarterKilo(s) {
+  return s
+    .replace(/\bpav kilo\b/g, '0.25 kilo')
+    .replace(/\b(\d+(?:\.\d+)?|ek|ak|do|tin|char|panch|chhe) pav\b/g, (_, n) => `${(PAAV_COUNT[n] ?? Number(n)) * 0.25} kilo`)
+    .replace(/\bpav\b(?= \w)/g, '0.25 kilo');
+}
+
+// Devanagari verb endings come out as "gae", "die": one spelling for the patterns below.
+const VERB_FORM = { gae: 'gaye', gai: 'gayi', die: 'diye', lie: 'liye', kie: 'kiye', bheje: 'bheje', dene: 'dena', men: 'mein' }; // में -> men
+// English words as speech-to-text writes them in Devanagari, after transliteration
+// (कस्टमर -> kastamar, ऑटो -> oto, होलसेलर -> holselar): back to the English word
+const LOANS = Object.fromEntries(Object.entries({
+  kastamar: 'customer', litars: 'litres', litar: 'litre', oyal: 'oil', dajan: 'dozen', darjan: 'darjan', oto: 'auto',
+  holselar: 'wholesaler', holseler: 'wholesaler', bot: 'bought', jipe: 'gpay', gugal: 'google', kyuar: 'qr', skain: 'scan',
+  paikets: 'packets', paiket: 'packet', fenil: 'phenyl', finail: 'phenyl', fenail: 'phenyl', ilaychi: 'elaichi', panir: 'paneer', ped: 'paid', guds: 'goods', biskit: 'biscuit', bonvita: 'bournvita', bornvita: 'bournvita', bonvitta: 'bournvita', tuthpest: 'toothpaste',
+  sel: 'sale', parchej: 'purchase', bil: 'bill', onlain: 'online', stak: 'stock', stok: 'stock', paket: 'packet',
+}).map(([k, v]) => [k, skeleton(v)]));
 
 function has(s, re) { return re.test(s); }
 
@@ -47,12 +82,29 @@ function similar(a, b) {
 
 // Words that can never be a person's name.
 const NOT_NAMES = new Set(`
-aj kal parso maine mene hamne humne main mai ham hum mera meri mere apna apne unhone usne isne inhone vo voh ye yeh
+chotu chhotu mandi dekho dekhiye suno suniye likho likhiye likh haan han ha accha acha theek thik arre are bhai bhaiya ok okay aj kal parso maine mene hamne humne main mai ham hum mera meri mere apna apne unhone usne isne inhone vo voh ye yeh
 ek do tin char panch customer grahak kisi koi sab sabhi log dukan shop aur and ne ko se ka ki ke me mein par pe
 rs rupaye rupay sale udhar udhari baki jama kharcha kharch stock mal saman samaan payment cash nakad upi paise paisa
 uska uske unka unke iska iske total kitna kitni kitne kaun kis kya hua hui hai tha thi the din hafte mahine sir
-bhaiya didi uncle aunty mohalle vale vala vali purana purane puraani naya nai subah sham shaam rat raat dopahar abhi
+bhaiya didi uncle aunty thok vholesaler vholsel supplier mohalle vale vala vali purana purane puraani naya nai subah sham shaam rat raat dopahar abhi
 `.trim().split(/\s+/).map(skeleton));
+
+// Everyday kirana goods (from a 110-item kirana list) that a shop may not have added yet.
+// They are never customer names, and never a fuzzy match for a listed item ("achar" is not "arhar").
+const GOODS = new Set(`
+ghee ghi poha suji sooji rava maida rajma jeera jira dahi hing achar achaar papad kapoor kapur lobia dalia daliya
+sabudana elaichi laung rai ajwain methi saunf besan vanaspati dalda chana moong masoor urad til
+biscuit biskut bread makhan makkhan butter paneer cheese chips namkeen bhujia kurkure toffee chocolate jam rusk
+toothpaste toothbrush brush manjan shampoo cream powder deo surf nirma detergent vim phenyl harpic agarbatti
+diaper pad pads candle mombatti battery machis matchbox notebook pen kalam coffee bournvita horlicks juice frooti
+pepsi coke thanda bisleri bottle dabba dibbi
+`.trim().split(/\s+/).map((w) => skeleton(transliterate(w))));
+for (const g of GOODS) NOT_NAMES.add(g);
+for (const m of MONEY_AFTER) NOT_NAMES.add(m); // "30 रुपये का": rupye is not a person
+// "chana dal", "til ka tel", "nariyal tel": a kind of the item, so not the shop's own dal or oil
+const GENERIC_ITEM = new Set(['dal', 'tel', 'oil'].map(skeleton));
+const QUALIFIER = new Set('chana moong mung masoor urad til nariyal coconut mungfali sunflower refined soyabean soybean kabuli kali lal kala'.split(' ').map(skeleton));
+const qualified = (tokens, j, k) => GENERIC_ITEM.has(k) && QUALIFIER.has(tokens[j - 1]);
 
 const STOP_AFTER_NAME = new Set(['ne', 'ko', 'se', 'ka', 'ki', 'ke', 'ji', 'bhai', 'bhaiya', 'didi', 'amma', 'chacha', 'sahab', 'uncle', 'aunty', 'ji.']);
 // Numbers followed by these are counts, not rupees ("12 customer aaye")
@@ -61,14 +113,20 @@ const COUNT_WORDS = new Set(['customer', 'customers', 'grahak', 'log', 'logon', 
 
 // ----------------------------------------------------------- vocabularies
 
+// How people say a payment mode, as skeleton() spells it (पेटीएम -> petim, यूपीआई -> yupiai).
+const UPI_WORDS = 'upi|yupiai|paytm|petim|phonepe|fonepe|fonpe|fone pe|gpay|gugle pay|online|onlain|scan|qr';
+const CASH_WORDS = 'cash|kaish|nakad|nakd|nagad|naqad';
+const UPI_RE = new RegExp(`\\b(${UPI_WORDS})\\b`);
+const CASH_RE = new RegExp(`\\b(${CASH_WORDS})\\b`);
+
 const RE = {
-  question: /(\bkitn[aie]\b|\bkaun\b|\bkis\b|\bkin\b|\bkisk[aie]\b|\bkisne\b|\bkisko\b|\bkise\b|\bkisse\b|\bkab\b|\bkaise\b|\bkaisa\b|\bkaisi\b|\bkyun\b|\bkya\s*\??$|\b(hai|hui|hua|tha|thi) kya\b|\bkamaya\b|\bkya bik\w*|\byad dila\w*|\bkya\b.*\b(hai|hua|hui|he)\b|\bbata(o|ye|iye|na|vo)?\b|\bdikha(o|iye)?\b|\bhow much\b|\bwho\b|\bwhich\b|\bwhat\b|\?|\bkitne\b|\bsummary\b|\breport\b|\bhisab (batao|do|dikhao)\b)/,
+  question: /(\bkitn[aie]\b|\bkaun\b|\bkis\b|\bkin\b|\bkisk[aie]\b|\bkisne\b|\bkisko\b|\bkise\b|\bkisse\b|\bkab\b|\bkaise\b|\bkaisa\b|\bkaisi\b|\bkyun\b|\bkya\s*\??$|\b(hai|hui|hua|tha|thi) kya\b|\bkamaya\b|\bkya bik\w*|\byad dila\w*|\bkya\b.*\b(hai|hua|hui|he)\b|\bbata(o|ye|iye|na|vo)?\b|\bdikha(o|iye)?\b|\bhov much\b|\bhov many\b|\bvho\b|\bvhich\b|\bvhat\b|\?|\bkitne\b|\bsummary\b|\breport\b|\bhisab (batao|do|dikhao)\b)/,
   udhar: /\b(udhar|udhari|udhaari|credit|khate me (likh|dal)|khata me|likh (do|lo|diya|liya)|baki me|bake me)\b/,
-  collectStrong: /\b(vapas|lauta|lautay|lautaye|chuka|chukay|chukaya|chukaye|jama (kar|kiy|kiye|kiya|hu|ho|karva)|payment (aa|aya|aye|mila|mil|kiya|kar|de|di|diya)|paise (aa|aye|aya|mile|mila|diye|de diy|lauta)|mil gay[ae]?|received|paid back|repaid|returned|vasul|vasuli|clear kar)\w*/,
+  collectStrong: /\b(vapas|lauta|lautay|lautaye|chuka|chukay|chukaya|chukaye|jama (kar|kiy|kiye|kiya|hu|ho|karva)|payment (aa|aya|aye|mila|mil|kiya|kar|de|di|diya)|paise (aa|aye|aya|mile|mila|diye|de diy|lauta)|mil gay[ae]?|received|paid back|got [\w ]{0,12}back|back from|repaid|returned|cleared|vasul|vasuli|clear kar)\w*/,
   purana: /\b(purana|purane|purani|pichla|pichle|baki ke|bakaya)\b/,
   giveVerb: /\b(diye|de diy\w*|de gay\w*|diya|de dia|bhej\w*|de di|di)\b/,
   takeVerb: /\b(liya|liye|li|le gay\w*|le liy\w*|lekar|le ke|kharida|kharidi|kharide)\b/,
-  cashWord: /\b(cash|nakad|nagad|upi|paytm|phonepe|gpay|online)\b/,
+  cashWord: new RegExp(`\\b(${CASH_WORDS}|${UPI_WORDS})\\b`),
   sale: /\b(sale|sel|sales|bikri|bekri|bik|bika|biki|bike|becha|bechi|beche|bech|gala|gale|galla|dhanda|kamai|sold|vikri)\b/,
   // direction words: these flip who owes whom, so they are checked first
   reduce: /\b(kam kar\w*|kam ho|ghata\w*|ghatt?a do|kat do|kaat do|kato|minus|less kar\w*)\b/,
@@ -79,8 +137,11 @@ const RE = {
   supplier: /\b(vale|vala|vali|valo|supplier|dukandar|thok|distributor|agency)\b/,
   settle: /\b(pura|pure|pora|sara|sab|pura ka pura)\b[\w\s]{0,20}?\b(hisab|udhar|baki|paisa|paise|khata)\b[\w\s]{0,16}?\b(clear|saf|chukta|chuka\w*|de diy\w*|jama|vapas|lauta\w*)\b|\bhisab (clear|saf|chukta|barabar)\b/,
   stock: /\b(stock|stok|mal|maal|inventory)\b/,
-  purchase: /\b(kharid\w*|mangva\w*|manga\w*|mangav\w*|purchase\w*|bought|bharva\w*|aya|aaya|aa gaya|a gaya|aai|ayi|aagaya)\b/,
-  expense: /\b(kharch\w*|expense\w*|spent|bill|bhara|chukaya bill)\b/,
+  purchase: /\b(kharid\w*|mangva\w*|manga\w*|mangav\w*|purchase\w*|bought|bharva\w*|aya|a gaya|ayi|agaya|thok se|thok me|mandi se|vholesaler|vholsel)\b/,
+  // "aaye" is also people arriving ("12 customer aaye"): stock only when an item is named
+  arrivedItems: /\b(aye|ae|a gaye|arived|came in)\b/,
+  finished: /\b(khatam|khatm|khtam|nahi bacha|nahin bacha|out of stock|sold out|finished|khali)\b/,
+  expense: /\b(kharch\w*|expense\w*|spent|bil|bhara|chukaya bil)\b/,
   leftover: /\b(bach[aeiy]*|bachi|rah gay\w*|reh gay\w*|bacha hai|left|remaining|shelf par)\b/,
   confirm: /^(ha|han|haan|hanji|haji|ji ha|ji han|thik hai|thik he|tik hai|sahi hai|sahi he|bilkul|ok|okay|yes|confirm|save|save kar(o| do|iye)|kar do|likh do|darj kar(o| do)|done|ho gaya|haan save karo|ha save karo)\b/,
   cancel: /^(nahi|nahin|na|no|cancel|mat kar(o)?|rahne do|rehne do|chhodo|chodo|chod do|galat hai|galat|ruko|stop|band karo)\b/,
@@ -88,16 +149,19 @@ const RE = {
 };
 
 const EXPENSE_CATS = [
+  ['transport', /\b(bhada|bhade|transport|auto|riksha|rickshav|tempo|gadi|petrol|diesel|dijal|truck)\b/],
   ['rent', /\b(kiraya|kiraye|kiraa?ya|rent|bhada dukan)\b/],
-  ['electricity', /\b(bijli|light bill|electricity|current bill)\b/],
-  ['salary', /\b(salary|tankhah|tankhvah|tanka|pagar|majduri|ladke ko|helper|naukar|staff)\b/],
-  ['transport', /\b(bhada|bhade|transport|auto|riksha|rickshaw|tempo|gadi|petrol|diesel|dijal|truck)\b/],
+  // patterns are matched against skeleton() text: "bill" is "bil", "staff" is "staf"
+  ['electricity', /\b(bijli|light bil|electricity|curent bil)\b/],
+  ['salary', /\b(salary|tankhah|tankhvah|tanakhvah|tanka|pagar|majduri|majdur|dihadi|dihari|ladke ko|helper|helpar|naukar|staf)\b/],
   ['chai-nashta', /\b(chai|nashta|nasta|khana|lunch|samosa|tea)\b/],
-  ['repair', /\b(repair|marammat|mistri|thik karvaya)\b/],
-  ['packaging', /\b(thaili|thaile|polythene|packing|carry bag|kagaj|lifafa)\b/],
-  ['phone-internet', /\b(recharge|internet|vifi|wifi|phone bill|mobile)\b/],
+  ['repair', /\b(repair|maramat|mistri|thik karvaya)\b/],
+  ['packaging', /\b(thaili|thaile|polythene|polithin|packing|cary bags?|kagaj|lifafa)\b/],
+  ['phone-internet', /\b(recharge|richarj|internet|vifi|fone bil|mobile|mobail)\b/],
 ];
 const EXPENSE_HINT = new RegExp(EXPENSE_CATS.map(([, r]) => r.source).join('|'));
+// "chai nashta" is tea and snacks for the shop, not the tea packets on the shelf
+const SNACKS = /\b(nashta|nasta|chai pani|snacks)\b/;
 
 const CATEGORY_LABEL = {
   rent: { hi: 'किराया', hinglish: 'Kiraya', en: 'Rent' },
@@ -164,6 +228,9 @@ export function findCustomer(tokens, customers, { allowNew = true } = {}) {
       const t = tokens[i];
       if (STOP_AFTER_NAME.has(tokens[i + 1]) && /^[a-z]{3,}$/.test(t) && !NOT_NAMES.has(t) && !(t in UNITS)) {
         if (findNumbers([t]).length) continue;
+        // "ek bonvita ka dabba": a count before it or a pack after it makes it goods, not a person
+        if (i > 0 && (tokens[i - 1] in COUNT || /^\d+$/.test(tokens[i - 1]))) continue;
+        if (/^k[aei]$/.test(tokens[i + 1]) && tokens[i + 2] in UNITS) continue;
         return { status: 'new', name: t.charAt(0).toUpperCase() + t.slice(1) };
       }
     }
@@ -177,7 +244,7 @@ export function findProduct(tokens, products) {
     const keys = [p.name, ...(p.aliases || [])].map((a) => skeleton(transliterate(a)));
     for (const k of keys) {
       if (!k) continue;
-      if (k.includes(' ') ? text.includes(' ' + k + ' ') : tokens.some((t) => t === k || (k.length >= 5 && similar(t, k)))) {
+      if (k.includes(' ') ? text.includes(' ' + k + ' ') : tokens.some((t, j) => !qualified(tokens, j, k) && (t === k || (k.length >= 5 && !GOODS.has(t) && similar(t, k))))) {
         return { id: p.id, name: p.name, unit: p.unit };
       }
     }
@@ -265,7 +332,7 @@ export function findSupplier(raw) {
 
 // ---------------------------------------------------- rates and bills
 
-const RATE_LINK = new Set(['rupaye', 'rupay', 'rupe', 'rupiya', 'rupaya', 'rs', 'ka', 'ke', 'ki', 'per', 'prati', 'pr', 'vala', 'vale', 'vali', 'bhav']);
+const RATE_LINK = new Set(['rupaye', 'rupay', 'rupe', 'rupye', 'rupis', 'rupiya', 'rupaya', 'rupya', 'rs', 'ka', 'ke', 'ki', 'per', 'prati', 'pr', 'vala', 'vale', 'vali', 'bhav']);
 
 /** "45 rupaye kilo", "45 ka kilo", "₹45 per kg": a price per unit, not a total. */
 function rateSpans(tokens, spans) {
@@ -280,19 +347,37 @@ function rateSpans(tokens, spans) {
   return out;
 }
 
-const ITEM_STOP = new Set(['aur', 'and', 'ka', 'ke', 'ki', 'ne', 'ko', 'se', 'me', 'mein', 'mai', 'li', 'liya', 'liye', 'diya', 'diye', 'de', 'di',
+const ITEM_STOP = new Set(['aur', 'hue', 'hua', 'hui', 'hote', 'hota', 'lagenge', 'lage', 'bane', 'bana', 'and', 'ka', 'ke', 'ki', 'ne', 'ko', 'se', 'me', 'mein', 'mai', 'li', 'liya', 'liye', 'diya', 'diye', 'de', 'di',
   'udhar', 'cash', 'nakad', 'upi', 'online', 'baki', 'khate', 'khata', 'likh', 'do', 'dena', 'dega', 'degi', 'bika', 'biki', 'bike', 'becha', 'bechi',
-  'aya', 'ayi', 'aye', 'mila', 'kharida', 'kharidi', 'mal', 'saman', 'sauda', 'rs', 'rupaye', 'rupay', 'tha', 'thi', 'the', 'hai', 'he', 'ho', 'gaya', 'gayi', '.']);
+  'aya', 'ayi', 'aye', 'mila', 'kharida', 'kharidi', 'mal', 'saman', 'sauda', 'rs', 'rupaye', 'rupay', 'rupye', 'rupis', 'for', 'tha', 'thi', 'the', 'hai', 'he', 'ho', 'gaya', 'gayi', '.']);
 
+function aliasEnd(p, tokens, i) {
+  let best = -1;
+  for (const k of [p.name, ...(p.aliases || [])].map((a) => skeleton(transliterate(a)).trim())) {
+    if (!k) continue;
+    const parts = k.split(/\s+/);
+    if (parts.length === 1 && qualified(tokens, i, parts[0])) continue;
+    if (parts.every((w, n) => tokens[i + n] === w || (parts.length === 1 && w.length >= 5 && !GOODS.has(tokens[i + n]) && similar(tokens[i + n] || '', w)))) best = Math.max(best, i + parts.length);
+  }
+  return best;
+}
+
+/** The item named at tokens[i], taking every word of it: "sarson tel" and "arhar dal" are one item. */
 function productAt(tokens, i, products) {
   for (const p of products) {
-    for (const k of [p.name, ...(p.aliases || [])].map((a) => skeleton(transliterate(a)))) {
-      if (!k) continue;
-      const parts = k.split(' ');
-      if (parts.every((w, n) => tokens[i + n] === w || (parts.length === 1 && w.length >= 5 && similar(tokens[i + n] || '', w)))) {
-        return { product: { id: p.id, name: p.name, unit: p.unit }, end: i + parts.length };
-      }
-    }
+    let end = aliasEnd(p, tokens, i);
+    if (end < 0) continue;
+    for (let more = aliasEnd(p, tokens, end); more > end; more = aliasEnd(p, tokens, end)) end = more;
+    return { product: { id: p.id, name: p.name, unit: p.unit }, end, start: i };
+  }
+  return null;
+}
+
+/** Where the first named item sits in the sentence. */
+function productSpan(tokens, products) {
+  for (let i = 0; i < tokens.length; i++) {
+    const hit = productAt(tokens, i, products);
+    if (hit) return hit;
   }
   return null;
 }
@@ -302,42 +387,105 @@ function productAt(tokens, i, products) {
  * "atta 4 kilo 180, besan 2 kilo 120". Each line needs a price (an amount, or a rate
  * with a quantity), otherwise null and the sentence is read the old way.
  */
-export function findItems(tokens, products) {
+export function findItems(tokens, products, customers = []) {
   const spans = findNumbers(tokens);
   const qty = spans.filter((sp) => tokens[sp.end] in UNITS).map((sp) => ({ ...sp, unit: UNITS[tokens[sp.end]], end: sp.end + 1 }));
   const rates = rateSpans(tokens, spans.filter((sp) => !qty.some((q) => q.start === sp.start)));
   const used = new Set([...qty, ...rates].map((x) => x.start));
   const prices = spans.filter((sp) => !used.has(sp.start) && !COUNT_WORDS.has(tokens[sp.end]));
 
-  // anchors: a known product, or an unknown word right after a quantity ("5 kilo besan")
+  // anchors: a known product, or an unknown word right after a quantity ("5 kilo besan"), or an
+  // item not in the list yet that opens a line with its count or its price ("ek parle g",
+  // "parle g 10") — these only count when the bill also has a known item or a count
+  const SEP = new Set(['aur', 'and', 'tatha', 'phir', 'fir', '.']); // '.' is a spoken comma
+  const word = (t) => /^[a-z]{3,}$/.test(t || '') && !ITEM_STOP.has(t) && (!NOT_NAMES.has(t) || GOODS.has(t)) && !(t in UNITS) && !(t in COUNT)
+    && !MONEY_AFTER.has(t) && !MODE_WORD.test(t) && !findNumbers([t]).length;
+  const num = (t) => t in COUNT || /^\d+(\.\d+)?$/.test(t || '');
   const lines = [];
   for (let i = 0; i < tokens.length; i++) {
     const hit = productAt(tokens, i, products);
     if (hit) { lines.push({ start: i, end: hit.end, product: hit.product, name: hit.product.name }); i = hit.end - 1; continue; }
     const q = qty.find((x) => x.end === i);
-    if (q && /^[a-z]{3,}$/.test(tokens[i]) && !ITEM_STOP.has(tokens[i]) && !NOT_NAMES.has(tokens[i]) && !(tokens[i] in UNITS)) {
+    if (q && /^[a-z]{3,}$/.test(tokens[i]) && !ITEM_STOP.has(tokens[i]) && (!NOT_NAMES.has(tokens[i]) || GOODS.has(tokens[i])) && !(tokens[i] in UNITS)) {
       lines.push({ start: i, end: i + 1, product: null, name: tokens[i].charAt(0).toUpperCase() + tokens[i].slice(1) });
+      continue;
+    }
+    if (!word(tokens[i])) continue;
+    const counted = i > 0 && num(tokens[i - 1]) && (i === 1 || SEP.has(tokens[i - 2]));
+    const opens = i === 0 || SEP.has(tokens[i - 1]);
+    let end = i + 1;
+    if (/^[a-z]$/.test(tokens[end] || '') || (word(tokens[end]) && !productAt(tokens, end, products))) end++; // "parle g", "surf excel"
+    // "parle g 10": the number is its price only when the line ends there ("purchased 6 salt",
+    // "dekho 2.5 kg rice": the number belongs to what follows)
+    const after = tokens[end + 1];
+    const priced = opens && /^\d/.test(tokens[end] || '') && !qty.some((x) => x.start === end)
+      && (after == null || SEP.has(after) || MONEY_AFTER.has(after) || MODE_WORD.test(after));
+    if (!counted && !priced) continue;
+    const ws = tokens.slice(i, end);
+    // a customer ("Ramesh 200") or a person word before ne/ko/se is not an item
+    if (STOP_AFTER_NAME.has(tokens[end]) || findCustomer(ws, customers).status === 'matched') { i = end - 1; continue; }
+    lines.push({ start: i, end, product: null, name: ws.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' '), loose: true });
+    i = end - 1;
+  }
+  // an unknown word just before a known item describes it ("mustard oil"): not a line of its own
+  for (let n = lines.length - 2; n >= 0; n--) {
+    if (!lines[n].product && lines[n + 1].product && lines[n].end === lines[n + 1].start) {
+      lines[n + 1].start = lines[n].start;
+      lines.splice(n, 1);
     }
   }
   if (lines.length < 2) return null;
+  // "Ramesh 200, Mohan 300" is not a bill: loose names need a known item or a count beside them
+  if (lines.every((L) => L.loose) && !lines.every((L) => L.start > 0 && num(tokens[L.start - 1]))) return null;
+  // "aur 1 Maggi": a bare number that opens a line is how many, not a price
+  for (const [n, L] of lines.entries()) {
+    // "2 kilo cheeni 1 maggi" (no comma, as speech comes): a small whole number between an item
+    // that already has its quantity and the next item is that item's count, not a price
+    const P = lines[n - 1];
+    const sized = P && (P.count != null || qty.some((x) => x.end <= P.start && P.start - x.end <= 1));
+    const c = prices.find((sp) => sp.end === L.start && (sp.start === 0 || SEP.has(tokens[sp.start - 1])
+      || (sized && sp.start === P.end && Number.isInteger(sp.value) && sp.value >= 1 && sp.value <= 12)));
+    if (c && !qty.some((x) => x.end === L.start)) { L.count = c.value; prices.splice(prices.indexOf(c), 1); }
+    // "do Maggi": a count word that is not read as a number on its own ("do" is also "give")
+    else if (!c && L.start > 0 && tokens[L.start - 1] in COUNT && (L.start === 1 || SEP.has(tokens[L.start - 2]))) L.count = COUNT[tokens[L.start - 1]];
+  }
   for (let n = 0; n < lines.length; n++) {
     const L = lines[n];
     const lo = n ? lines[n - 1].end : 0;
     const hi = n + 1 < lines.length ? lines[n + 1].start : tokens.length;
-    const q = qty.find((x) => x.end <= L.start && x.start >= lo && L.start - x.end <= 1) || qty.find((x) => x.start >= L.end && x.start - L.end <= 1 && x.end <= hi);
-    if (q) { L.quantity = q.value; L.unit = q.unit; }
+    const q = qty.find((x) => x.end <= L.start && x.start >= lo && L.start - x.end <= 1) || qty.find((x) => x.start >= L.end && x.start - L.end <= 1 && x.end <= hi && !SEP.has(tokens[L.end])); // "maggi, 1 kilo dal": that kilo is the dal's
+    if (q) { L.quantity = q.value; L.unit = q.unit; } else if (L.count != null) L.quantity = L.count;
     // the quantity of the next line belongs to it, so stop before it
     const nextQ = n + 1 < lines.length ? qty.find((x) => x.end <= lines[n + 1].start && lines[n + 1].start - x.end <= 1 && x.start >= L.end) : null;
     const stop = nextQ ? nextQ.start : hi;
     const r = rates.find((x) => x.start >= L.end && x.start < stop);
     const a = prices.find((x) => x.start >= L.end && x.start < stop && (!q || x.start !== q.start));
-    if (a) L.amount = a.value;
+    if (a) { L.amount = a.value; L.amountSpan = a; }
     if (r) L.rate = r.value;
     if (L.amount == null && L.rate != null && L.quantity) L.amount = Math.round(L.rate * L.quantity * 100) / 100;
-    if (L.amount == null) return null;
-    if (L.rate == null && L.quantity) L.rate = Math.round((L.amount / L.quantity) * 100) / 100;
   }
-  return lines.map(({ product, name, quantity = null, unit = null, rate = null, amount }) => ({ product, name, quantity, unit, rate, amount }));
+  // "2 kilo cheeni aur 1 Maggi, 110 rupaye": one price after the last line is the bill total
+  let total = null;
+  // "2 kilo cheeni 1 maggi": items with no price said at all; their prices are filled or asked later
+  const unpriced = lines.every((L) => L.amount == null && L.rate == null) && !prices.length;
+  if (!unpriced && lines.some((L) => L.amount == null)) {
+    const last = lines[lines.length - 1];
+    const onlyLast = lines.every((L) => L === last || (L.amount == null && L.rate == null));
+    // "..., 1 kilo toor dal 160": a measured item with its price right after it is that item's price
+    const ownPrice = last.amountSpan && last.unit != null && !tokens.slice(last.end, last.amountSpan.start).some((t) => SEP.has(t));
+    if (onlyLast && last.amountSpan && last.rate == null && prices[prices.length - 1] === last.amountSpan && !ownPrice) {
+      total = last.amount;
+      last.amount = null;
+    } else {
+      // some lines priced, some not ("2 kilo cheeni 1 maggi, 1 kilo toor dal 160"): each price
+      // stays on its line and the rest are filled from usual prices or asked
+      if (!prices.every((sp) => lines.some((L) => L.amountSpan === sp)) || !lines.some((L) => L.product)) return null;
+    }
+  }
+  for (const L of lines) if (L.amount != null && L.rate == null && L.quantity) L.rate = Math.round((L.amount / L.quantity) * 100) / 100;
+  const out = lines.map(({ product, name, quantity = null, unit = null, rate = null, amount = null }) => ({ product, name, quantity, unit, rate, amount }));
+  out.total = total;
+  return out;
 }
 
 function classifyNumbers(tokens) {
@@ -350,8 +498,10 @@ function classifyNumbers(tokens) {
     const prev = tokens[sp.start - 1] || '';
     if (COUNT_WORDS.has(next)) continue; // a head-count, not money
     if ((next === 'mein' || next === 'me' || next === 'mai') && tokens[sp.end + 1] === 'se') continue; // "1200 mein se 500": the 1200 is a reference
-    if (next in UNITS) qty.push({ ...sp, unit: UNITS[next] });
-    else if (prev === 'rs' || MONEY_AFTER.has(next)) money.push(sp);
+    // "ek dozen ande" is 12 eggs
+    if (next in UNITS) qty.push(UNITS[next] === 'dozen' ? { ...sp, value: sp.value * 12, unit: 'piece' } : { ...sp, unit: UNITS[next] });
+    // "5 ₹600" reads "5 rs 600": that rs belongs to the 600
+    else if (prev === 'rs' || (MONEY_AFTER.has(next) && !(next === 'rs' && /^\d/.test(tokens[sp.end + 1] || '')))) money.push(sp);
     else loose.push(sp);
   }
   return { money, qty, loose };
@@ -359,7 +509,7 @@ function classifyNumbers(tokens) {
 
 // ------------------------------------------------------------ clauses
 
-function splitClauses(tokens) {
+function splitClauses(tokens, products = null) {
   const clauses = [];
   let cur = [];
   for (const t of tokens) {
@@ -371,6 +521,26 @@ function splitClauses(tokens) {
   if (cur.length) clauses.push(cur);
   // Merge fragments that carry no number into the previous clause
   // ("Ramesh aur Mohan" style splits are rare; "500 ka maal aur 200 ka" are not)
+  // "cheeni do kilo tol do, 90 hue", "kali mirch 50 gram, 60 online": the tail only says the price (and how)
+  const TAIL = new Set(['hue', 'hua', 'huye', 'hui', 'le', 'lo', 'lelo', 'de', 'do', 'dena', 'dedo', 'diye', 'ka', 'ke', 'ki', 'total', 'bas', 'kul', 'mila', 'mile', 'lagega', 'lage', 'bane', 'bana', 'se', 'me', 'mein', 'pe', 'par']);
+  for (let n = clauses.length - 1; n > 0; n--) {
+    const c = clauses[n];
+    const nums = findNumbers(c);
+    const covered = new Set(nums.flatMap((sp) => Array.from({ length: sp.end - sp.start }, (_, k) => sp.start + k)));
+    if (nums.length === 1 && c.every((t, k) => covered.has(k) || TAIL.has(t) || MONEY_AFTER.has(t) || UPI_RE.test(t) || CASH_RE.test(t) || t === '.')) {
+      clauses[n - 1] = clauses[n - 1].concat(c);
+      clauses.splice(n, 1);
+    }
+  }
+  // "5, मैगी गए ₹70": a clause that is only a count belongs to the item after it
+  for (let n = clauses.length - 2; n >= 0; n--) {
+    const c = clauses[n].filter((t) => t !== '.');
+    const nums = findNumbers(c);
+    if (nums.length === 1 && nums[0].start === 0 && nums[0].end === c.length && products && findProduct(clauses[n + 1].slice(0, 3), products) && !findNumbers(clauses[n + 1]).some((sp) => sp.start === 0)) {
+      clauses[n + 1] = clauses[n].concat(clauses[n + 1]);
+      clauses.splice(n, 1);
+    }
+  }
   const merged = [];
   for (const c of clauses) {
     const hasNum = findNumbers(c).length > 0;
@@ -395,12 +565,14 @@ export function parseUtterance(rawText, env) {
   const today = env.today || istDate();
   const { text, tokens, devanagari } = normalize(rawText);
   const base = { raw: rawText, normalized: text, script: devanagari ? 'devanagari' : 'latin' };
-  if (!tokens.length) return { ...base, kind: 'empty' };
-
   const ctx = env.context || {};
+  // a bill is open on the counter screen: "ho gaya", "bas" (cleared as fillers) mean lodge it
+  if (!tokens.length) return ctx.bill && rawText.trim() ? { ...base, kind: 'command', command: 'confirm' } : { ...base, kind: 'empty' };
+
+  const asSale = () => { const q = parseClause(tokens, env, today, ctx, { forceType: 'cash_sale' }); return q && extras(q, tokens, rawText, today, env); };
 
   // 1. Short commands while a card is waiting
-  if (tokens.length <= 5 && ctx.pending) {
+  if (tokens.length <= 5 && (ctx.pending || ctx.bill)) {
     if (RE.cancel.test(text) && !findNumbers(tokens).length) return { ...base, kind: 'command', command: 'cancel' };
     if (RE.confirm.test(text) && !findNumbers(tokens).length) return { ...base, kind: 'command', command: 'confirm' };
   }
@@ -417,48 +589,180 @@ export function parseUtterance(rawText, env) {
     return { ...base, kind: 'query', query: parseQuery(tokens, text, env, today) };
   }
 
+  // 3b. On the Maal page every sentence is about stock: "Maggi 20" is a count, not ₹20
+  if (ctx.stock) {
+    const st = stockTalk(tokens, env, today, text);
+    if (st) return { ...base, kind: 'proposals', proposals: st };
+  }
+
+  // 4. Items with counts and no rupees ("do Maggi", "ek Parle-G aur ek doodh"): a sale, priced
+  //    from earlier sales; only an item never sold before asks "kitne ka?"
+  const only = itemSale(tokens, env, today, text);
+  if (only) return { ...base, kind: 'proposals', proposals: settleMode(assume([only], text, null, env), text, env) };
+
   // 4a. A bill with several lines ("2 kilo cheeni 90 aur chai patti 60, udhaar")
   const bill = parseBill(tokens, env, today, ctx);
-  if (bill) return { ...base, kind: 'proposals', proposals: [extras(bill, tokens, rawText, today)] };
+  if (bill) return { ...base, kind: 'proposals', proposals: settleMode(assume([extras(bill, tokens, rawText, today, env)], text, asSale, env), text, env) };
 
   // 4b. Whole-utterance patterns that clause splitting would break apart
   const whole = parseWhole(tokens, env, today, ctx);
-  if (whole) return { ...base, kind: 'proposals', proposals: whole.map((p) => extras(p, tokens, rawText, today)) };
+  if (whole) return { ...base, kind: 'proposals', proposals: settleMode(assume(whole.map((p) => extras(p, tokens, rawText, today, env)), text, asSale, env), text, env) };
 
   // 4c. One item with a price per unit ("cheeni 45 rupaye kilo, 2 kilo becha") is one entry
   const spans = findNumbers(tokens);
   if (rateSpans(tokens, spans).length === 1 && spans.some((sp) => tokens[sp.end] in UNITS && !RATE_LINK.has(tokens[sp.start - 1]))) {
     const p = parseClause(tokens, env, today, ctx);
-    if (p && BILL_TYPES.has(p.type)) return { ...base, kind: 'proposals', proposals: [extras(p, tokens, rawText, today)] };
+    if (p && BILL_TYPES.has(p.type)) return { ...base, kind: 'proposals', proposals: settleMode(assume([extras(p, tokens, rawText, today, env)], text, asSale, env), text, env) };
   }
 
   // 4d. Transactions (possibly several in one breath)
   const proposals = [];
-  for (const clause of splitClauses(tokens)) {
+  for (const clause of splitClauses(tokens, env.products)) {
     const p = parseClause(clause, env, today, ctx);
-    if (p) proposals.push(extras(p, clause, rawText, today));
+    if (p) proposals.push(extras(p, clause, rawText, today, env));
   }
-  if (proposals.length) return { ...base, kind: 'proposals', proposals };
+  if (proposals.length) return { ...base, kind: 'proposals', proposals: settleMode(assume(proposals, text, asSale, env), text, env) };
   return { ...base, kind: 'unknown' };
 }
 
 const BILL_TYPES = new Set(['cash_sale', 'credit_sale', 'stock_purchase']);
 
+const COUNT = { ek: 1, ak: 1, do: 2, tin: 3, char: 4, panch: 5, pach: 5, chhe: 6, che: 6, sat: 7, ath: 8, nau: 9, das: 10, one: 1, two: 2, three: 3, four: 4, five: 5 };
+const MODE_WORD = new RegExp(`^(${CASH_WORDS}|${UPI_WORDS}|se|me|mein|diya|diye|ka|ki|ke|wala|vala|wali|vali|dena|dedo|de|do|dijiye|chahiye|dena)$`);
+const UPI_WORD = new RegExp(`^(${UPI_WORDS})$`);
+
+/**
+ * Maal page: "Maggi 20, cheeni 15 kilo" sets counts; "20 Maggi aaye" / "Maggi 10 aur" adds;
+ * "Maggi khatam" is zero. Rupees ("500 ka maal aaya") fall through to a purchase.
+ */
+function stockTalk(tokens, env, today, text) {
+  if (classifyNumbers(tokens).money.length) return null;
+  const adds = RE.purchase.test(text) || RE.arrivedItems.test(text) || RE.addTo.test(text);
+  const out = [];
+  let cur = [];
+  const segs = [];
+  for (const t of tokens) { if (t === 'aur' || t === 'and' || t === '.' || t === 'tatha') { if (cur.length) segs.push(cur); cur = []; } else cur.push(t); }
+  if (cur.length) segs.push(cur);
+  // "साबुन, 18": a part that is only the count belongs to the item before it
+  for (let n = segs.length - 1; n > 0; n--) {
+    if (!findProduct(segs[n], env.products) && findProduct(segs[n - 1], env.products) && findNumbers(segs[n - 1]).length === 0 && findNumbers(segs[n]).length) {
+      segs[n - 1] = segs[n - 1].concat(segs[n]);
+      segs.splice(n, 1);
+    }
+  }
+  for (const seg of segs) {
+    const product = findProduct(seg, env.products);
+    if (!product) continue;
+    const sp = findNumbers(seg).filter((x) => !COUNT_WORDS.has(seg[x.end]));
+    const n = sp.length ? sp[0].value : COUNT[seg.find((t) => t in COUNT)] ?? seg.map(wordValue).find((v) => v != null) ?? null;
+    const segText = seg.join(' ');
+    const gone = RE.finished.test(segText);
+    if (n == null && !gone) continue;
+    const unit = seg.find((t) => t in UNITS);
+    out.push({
+      type: gone ? 'stock_set' : adds ? 'stock_add' : 'stock_set', product, quantity: gone ? 0 : n,
+      unit: unit ? UNITS[unit] : product.unit || null, business_date: today, date_label: dateLabel(today, today), issues: [], amount: null, text: segText,
+    });
+  }
+  return out.length ? out : null;
+}
+
+/** "do Maggi", "1 kilo cheeni aur ek doodh, UPI": every part is [count] [unit] item. */
+function itemSale(tokens, env, today, text) {
+  if (RE.sale.test(text) && /\d/.test(text)) return null;
+  if (RE.purchase.test(text) || RE.arrivedItems.test(text) || RE.stock.test(text) || RE.finished.test(text) || RE.leftover.test(text) || RE.expense.test(text) || RE.udhar.test(text)) return null;
+  const segs = [];
+  let cur = [];
+  for (const t of tokens) { if (t === 'aur' || t === 'and' || t === '.' || t === 'tatha') { if (cur.length) segs.push(cur); cur = []; } else cur.push(t); }
+  if (cur.length) segs.push(cur);
+  let mode = null;
+  const lines = [];
+  for (let seg of segs) {
+    seg = seg.join(' ').replace(/\b(gugle pay|fone pe)\b/g, 'upi').split(' '); // two-word payment names
+    if (seg.some((t) => UPI_WORD.test(t))) mode = 'upi';
+    else if (seg.some((t) => CASH_RE.test(t))) mode = mode || 'cash';
+    let i = 0;
+    let quantity = null;
+    let unit = null;
+    const n = COUNT[seg[0]] ?? (/^\d+(\.\d+)?$/.test(seg[0] || '') ? Number(seg[0]) : null);
+    // "teen sau nabbe": the first word starts a spoken amount, so it is not a count
+    if (findNumbers(seg).some((sp) => sp.end - sp.start > 1)) return null;
+    if (n != null) { quantity = n; i = 1; if (seg[1] in UNITS) { unit = UNITS[seg[1]]; i = 2; } }
+    const rest = seg.slice(i).filter((t) => !MODE_WORD.test(t));
+    if (!rest.length) { if (n == null && seg.every((t) => MODE_WORD.test(t))) continue; return null; }
+    if (rest.some((t) => /\d/.test(t) || t in COUNT)) return null; // a price or a second number: not this shape
+    const hit = productAt(rest, 0, env.products);
+    if (hit && hit.end === rest.length) { lines.push({ product: hit.product, name: hit.product.name, quantity, unit: unit || hit.product.unit || null }); continue; }
+    // an item not in the list yet, only when a count says it is goods ("ek doodh")
+    if (n == null || rest.length > 2 || !/^[a-z]{3,}$/.test(rest[0]) || rest.some((t) => (NOT_NAMES.has(t) && !GOODS.has(t)) || ITEM_STOP.has(t) || !/^[a-z]+$/.test(t))) return null;
+    if (findCustomer(rest, env.customers).status === 'matched') return null;
+    const name = rest.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' ');
+    lines.push({ product: null, name, quantity, unit });
+  }
+  if (!lines.length) return null;
+  const base = {
+    type: 'cash_sale', amount: null, customer: { status: 'none' }, payment_mode: mode, category: null,
+    business_date: today, date_label: dateLabel(today, today), text,
+    issues: [issue('amount', 'amount_missing', true), ...(mode ? [] : [issue('mode', 'mode_unclear', false)])],
+  };
+  if (lines.length === 1) return { ...base, product: lines[0].product, quantity: lines[0].quantity ?? 1, unit: lines[0].unit };
+  return { ...base, product: null, quantity: null, unit: null, items: lines.map((l) => ({ ...l, quantity: l.quantity ?? 1, rate: null, amount: null })) };
+}
+
 function parseBill(tokens, env, today, ctx) {
-  const items = findItems(tokens, env.products);
+  const items = findItems(tokens, env.products, env.customers);
   if (!items) return null;
-  const p = parseClause(tokens, env, today, ctx);
+  let p = parseClause(tokens, env, today, ctx);
+  // Items and a price with no sale or purchase word ("2 kilo cheeni aur 1 Maggi, 110"):
+  // goods went out, so it is a sale; only how they paid is asked.
+  if (p && p.type == null && (items.some((i) => i.product) || items.every((i) => i.quantity != null)) && (!p.customer || ['none', 'missing'].includes(p.customer.status))) {
+    p = { ...p, type: 'cash_sale', payment_mode: null, customer: { status: 'none' }, issues: [...p.issues.filter((i) => i.field !== 'type'), issue('mode', 'mode_unclear', true)] };
+  }
   if (!p || !BILL_TYPES.has(p.type)) return null;
-  const amount = Math.round(items.reduce((a, i) => a + i.amount, 0) * 100) / 100;
+  const amount = items.total ?? (items.some((i) => i.amount == null) ? null : Math.round(items.reduce((a, i) => a + i.amount, 0) * 100) / 100);
   return {
     ...p, amount, items, product: null, quantity: null, unit: null,
     issues: p.issues.filter((i) => i.field !== 'amount'),
   };
 }
 
+/**
+ * An item the shop has not listed yet, kept by name so the record says what was sold
+ * ("ek bournvita ka dabba 100" -> Bournvita, 1). Only next to its count, never a person.
+ */
+function unknownItem(tokens, p, env) {
+  const ok = (t) => /^[a-z]{3,}$/.test(t || '') && (!NOT_NAMES.has(t) || GOODS.has(t)) && !ITEM_STOP.has(t) && !MONEY_AFTER.has(t)
+    && !(t in UNITS) && !(t in COUNT) && !findNumbers([t]).length && !MODE_WORD.test(t) && !CASH_RE.test(t) && !UPI_WORD.test(t);
+  const cap = (ws) => ws.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' ');
+  for (let k = 0; k < tokens.length; k++) {
+    const n = COUNT[tokens[k]] ?? (/^\d+(\.\d+)?$/.test(tokens[k]) ? Number(tokens[k]) : null);
+    // the count is the quantity already read, or, when none was, a count that is not the amount
+    if (n == null || (p.quantity != null ? n !== p.quantity : n === p.amount || !(tokens[k] in COUNT || n <= 50))) continue;
+    let j = k + 1;
+    const unit = tokens[j] in UNITS ? UNITS[tokens[j++]] : null;
+    const after = [];
+    while (after.length < 2 && ok(tokens[j])) after.push(tokens[j++]);
+    const before = [];
+    for (let b = k - 1; b >= 0 && before.length < 2 && ok(tokens[b]); b--) before.unshift(tokens[b]);
+    const words = after.length ? after : before;
+    if (!words.length || findCustomer(words, env.customers || []).status === 'matched') continue;
+    // "bonvita ka dabba": the pack word after "ka" is the unit
+    const pack = /^k[aei]$/.test(tokens[j]) && tokens[j + 1] in UNITS ? UNITS[tokens[j + 1]] : null;
+    return { name: cap(words), unit: unit || pack, quantity: n };
+  }
+  return null;
+}
+
 /** Rate, pay-by date and supplier, added to any proposal. */
-function extras(p, tokens, raw, today) {
+function extras(p, tokens, raw, today, env = {}) {
   const out = { ...p };
+  if ((out.type === 'cash_sale' || out.type === 'credit_sale') && !out.product && !out.items?.length && out.amount != null && (!out.customer || out.customer.status === 'none' || out.customer.status === 'missing')) {
+    const u = unknownItem(tokens, out, env);
+    if (u) {
+      out.quantity = u.quantity;
+      out.items = [{ product: null, name: u.name, quantity: u.quantity, unit: out.unit || u.unit, rate: null, amount: out.amount }];
+    }
+  }
   if (out.items == null && out.product && out.quantity && out.amount != null && BILL_TYPES.has(out.type)) {
     out.rate = Math.round((out.amount / out.quantity) * 100) / 100;
   }
@@ -579,7 +883,31 @@ function tryFill(tokens, text, pending, env) {
 function parseClause(tokens, env, today, ctx, { forceType } = {}) {
   const text = tokens.join(' ');
   const { money, qty, loose } = classifyNumbers(tokens);
-  const product = findProduct(tokens, env.products);
+  let product = findProduct(tokens, env.products);
+  // "4 doodh 130 ka", "haldi 12 diya 360 mein": with another number to be the price, the bare
+  // number touching the item is how many. Alone ("Maggi 14") it stays the price.
+  if (product && !qty.length && money.length + loose.length >= 2) {
+    const at = productSpan(tokens, env.products);
+    // "अंडे, 10, 70 रुपये": a comma between the item and its count does not split them
+    const count = at && loose.find((sp) => sp.end === at.start || sp.start === at.end || (sp.start === at.end + 1 && tokens[at.end] === '.') || (sp.end === at.start - 1 && tokens[sp.end] === '.'));
+    if (count) {
+      loose.splice(loose.indexOf(count), 1);
+      qty.push({ ...count, unit: product.unit || null });
+    }
+  }
+  if (!product && money.length + loose.length >= 2) {
+    const count = loose.find((sp) => sp.end - sp.start === 1 && GOODS.has(tokens[sp.end]));
+    if (count) { loose.splice(loose.indexOf(count), 1); qty.push({ ...count, unit: null }); }
+  }
+  // "do haldi becha 60 ka": "do" and "teen" are only numbers when something marks them, and
+  // an item right after them does; the 60 stays the price
+  if (product && !qty.length && money.length + loose.length === 1) {
+    const at = productSpan(tokens, env.products);
+    const w = at && (tokens[at.start - 1] in COUNT ? at.start - 1 : tokens[at.end] in COUNT ? at.end : -1);
+    if (w >= 0 && ![...money, ...loose].some((sp) => sp.start <= w && w < sp.end)) {
+      qty.push({ value: COUNT[tokens[w]], start: w, end: w + 1, unit: product.unit || null });
+    }
+  }
   const date = findDate(text, today);
 
   const isUdhar = RE.udhar.test(text);
@@ -602,7 +930,7 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
   // Direction words first: "udhaar 250 kam kar do" lowers the balance, "jod do" raises it
   else if (RE.reduce.test(text) && (isUdhar || knownPerson || mentionsKhata)) type = 'collection';
   else if (RE.addTo.test(text) && (isUdhar || knownPerson || mentionsKhata || PRONOUN.test(text))) type = 'credit_sale';
-  else if (settle || strongCollect || (isUdhar && (saysPurana || (hasNe && gives && !hasKo)))) type = 'collection';
+  else if (settle || strongCollect || (isUdhar && (saysPurana || (hasNe && (gives || /\bscan\b/.test(text)) && !hasKo)))) type = 'collection';
   else if (isUdhar) type = 'credit_sale';
   // "Mohan ka 300 aa gaya" -> money from a customer arrived
   else if (knownPerson && RE.arrived.test(text) && !goods && !RE.stock.test(text)) type = 'collection';
@@ -610,12 +938,18 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
   else if (hasKo && gives && RE.supplier.test(text) && !knownPerson) type = 'expense';
   // "Ramesh ko 500 ka maal de diya" -> goods went out; ask cash or udhaar
   else if (hasKo && gives && goods && knownPerson) { type = 'cash_sale'; modeUnclear = true; }
+  // "Dinesh ne 1750 UPI se bheje": a customer sending money is paying back, not buying
+  else if (knownPerson && hasNe && gives && !goods && !takes) type = 'collection';
+  else if (RE.finished.test(text) && product && !money.length) type = 'stock_set';
   else if (RE.leftover.test(text) && product && !money.length) type = 'stock_set';
-  else if (RE.stock.test(text) || (RE.purchase.test(text) && (product || !EXPENSE_HINT.test(text)) && !RE.sale.test(text))) type = 'stock_purchase';
-  else if (RE.expense.test(text) || EXPENSE_HINT.test(text)) type = 'expense';
+  else if (RE.stock.test(text) || (RE.purchase.test(text) && (product || !EXPENSE_HINT.test(text)) && !RE.sale.test(text)) || (product && RE.arrivedItems.test(text) && !RE.sale.test(text))) type = 'stock_purchase';
+  // "chai patti 50" is a shelf item being sold; "chai 50" with no item is tea for the shop
+  else if (RE.expense.test(text) || (EXPENSE_HINT.test(text) && (!product || SNACKS.test(text)))) type = 'expense';
   else if (RE.sale.test(text) || RE.cashWord.test(text)) type = 'cash_sale';
   else if (hasNe && gives) type = 'collection';
   else if (takes && (hasNe || hasKo)) { type = 'cash_sale'; modeUnclear = true; }
+  // "maggi 14 ka diya", "dahi 30 ka diya", "ek maggi dena": an item handed over with no one named is a sale
+  else if ((goods || tokens.some((t) => GOODS.has(t))) && (gives || /\b(dena|dedo|de do|dijiye)\b/.test(text)) && !hasNe && !hasKo) type = 'cash_sale';
 
   // Customer is needed for udhaar/collections and optional for a cash sale
   let customer = { status: 'none' };
@@ -632,7 +966,7 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
     // something we will guess at.
     if (!money.length && !loose.length && !qty.length) return null;
     return {
-      type: null, amount: pickAmount(money, loose).value, business_date: date.date,
+      type: null, amount: pickAmount(money, loose).value, product, business_date: date.date,
       date_label: dateLabel(date.date, today), customer: findCustomer(tokens, env.customers),
       issues: [issue('type', 'type_unclear', true)], text,
     };
@@ -640,10 +974,11 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
 
   if (type === 'stock_set') {
     const q = qty[0] || loose[0];
+    const gone = RE.finished.test(text) && !q;
     return {
-      type: 'stock_set', product, quantity: q?.value ?? null, unit: q?.unit || product?.unit || null,
+      type: 'stock_set', product, quantity: gone ? 0 : q?.value ?? null, unit: q?.unit || product?.unit || null,
       business_date: today, date_label: dateLabel(today, today),
-      issues: q ? [] : [issue('quantity', 'quantity_missing', true)], text,
+      issues: q || gone ? [] : [issue('quantity', 'quantity_missing', true)], text,
     };
   }
 
@@ -661,6 +996,12 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
     amt = { value: null, ambiguous: true, options: distinct };
   } else {
     amt = pickAmount(money, looseMoney);
+  }
+  if (type === 'stock_purchase' && product && !qty.length && !money.length && looseMoney.length === 1 && !RE.goods.test(text.replace(product.name.toLowerCase(), ''))) {
+    return {
+      type: 'stock_add', product, quantity: looseMoney[0].value, unit: product.unit || null, business_date: date.date,
+      date_label: dateLabel(date.date, today), issues: [], amount: null, text,
+    };
   }
   if (type === 'stock_purchase' && product && qty.length && amt.value == null) {
     return {
@@ -684,14 +1025,111 @@ function parseClause(tokens, env, today, ctx, { forceType } = {}) {
 
   let category = null;
   if (type === 'expense') category = (EXPENSE_CATS.find(([, r]) => r.test(text)) || ['other'])[0];
+  if (type === 'expense' && SNACKS.test(text)) product = null;
   if (type === 'stock_purchase') category = 'stock';
 
   return {
     type, amount: amt.value, customer, product, quantity: qty[0]?.value ?? null, unit: qty[0]?.unit ?? null,
-    category, payment_mode: type === 'credit_sale' ? 'credit' : (/\b(upi|paytm|phonepe|gpay|online)\b/.test(text) ? 'upi' : 'cash'),
+    category, payment_mode: type === 'credit_sale' ? 'credit' : UPI_RE.test(text) ? 'upi' : modeUnclear ? null : 'cash',
     ...(fullSettle ? { fullSettle: true } : {}),
     business_date: date.date, date_label: dateLabel(date.date, today), issues, text,
   };
+}
+
+// Did the shopkeeper say how the customer paid?
+const PAID_RE = new RegExp(`\\b(${CASH_WORDS}|${UPI_WORDS}|udhaar|udhar|udhari|khata|khate|diye|diya|de diya|de gaya|de gayi|de gaye|chuka|chukaya|paid|baaki|baki)\\b`);
+export const paidSaid = (text) => PAID_RE.test(normalize(String(text || '')).text);
+
+// Words that move money without saying which way: "200 diye" may be a supplier, not a sale.
+const MOVE_WORDS = /\b(diye|diya|di|de|dena|liye|liya|li|le|lena|bheje|bheja|kharch\w*|jama)\b/;
+
+const NAMED = new Set(['matched', 'new', 'ambiguous']);
+
+/**
+ * A counter is fast and nearly everything said there is a sale, so nothing is asked when a
+ * sensible guess exists. The guess is saved at once and shown with a one-tap switch
+ * (issues *_assumed, never blocking):
+ *  - an amount with no person and no money verb ("500", "Maggi 14") is a sale;
+ *  - a person and an amount ("Ramesh 300") is udhaar: naming someone at the counter means
+ *    "write it in his khata". Money coming back almost always has a verb (diye, jama).
+ *  - items with a known price and no amount ("do Maggi") are priced from earlier sales.
+ */
+function assume(proposals, text, asSale, env = {}) {
+  let out = proposals;
+  if (out.length === 1 && out[0].type == null) {
+    const [p] = out;
+    const rest = (p.issues || []).filter((i) => i.field !== 'type');
+    const named = p.customer && NAMED.has(p.customer.status) && !(p.customer.status === 'new' && p.product);
+    if (named && p.amount != null) {
+      out = [{ ...p, type: 'credit_sale', payment_mode: 'credit', issues: [...rest, issue('type', 'type_assumed', false, { options: ['credit_sale', 'collection'] })] }];
+    } else if (!named && !MOVE_WORDS.test(text)) {
+      // read it again as a sale, so the item and quantity (for stock) come along
+      const q = asSale?.();
+      if (q && q.type === 'cash_sale' && (q.amount === p.amount || (p.amount == null && q.product))) out = [{ ...q, customer: { status: 'none' } }];
+      else if (p.amount != null) out = [{ ...p, type: 'cash_sale', payment_mode: null, customer: { status: 'none' }, issues: rest }];
+    }
+  }
+  return out.map((p) => priced(p, env.products || []));
+}
+
+/**
+ * No amount said. Items with a price learned from earlier sales are priced; then the slip asks
+ * the one question that finishes the bill:
+ *  - every item priced: nothing to ask, the total is worked out;
+ *  - one item has no price: "Atta (1 kg) ke kitne?", and the total is the sum;
+ *  - two or more: "Poore bill ke kitne?", one number for the whole bill (how a counter works;
+ *    nobody prices each line aloud). Any line can still be priced with a tap.
+ */
+function priced(p, products) {
+  if (!['cash_sale', 'credit_sale'].includes(p.type) || p.amount != null) return p;
+  const price = (prod) => products.find((x) => x.id === prod?.id)?.price;
+  const drop = (issues) => (issues || []).filter((i) => i.field !== 'amount');
+  const what = (l) => {
+    const nm = String(l.name || l.product?.name || '').split(' (')[0];
+    const q = l.quantity != null ? ` (${+Number(l.quantity).toFixed(2)}${l.unit ? ' ' + l.unit : ''})` : '';
+    return nm + q;
+  };
+  if (p.items?.length) {
+    const lines = p.items.map((i) => (i.amount != null ? i : price(i.product) ? { ...i, amount: round2((i.quantity ?? 1) * price(i.product)), rate: price(i.product), learned: true } : i));
+    const open = lines.map((l, n) => (l.amount == null ? n : -1)).filter((n) => n >= 0);
+    const learned = lines.some((l) => l.learned) ? [issue('amount', 'price_learned', false)] : [];
+    if (!open.length) return { ...p, items: lines, amount: round2(lines.reduce((a, i) => a + i.amount, 0)), issues: [...drop(p.issues), ...learned] };
+    if (open.length === 1) {
+      const w = what(lines[open[0]]);
+      return { ...p, items: lines, issues: [...drop(p.issues), ...learned, issue('amount', 'item_price_missing', true, { line: open[0], message: {
+        hi: `${w} के कितने रुपये?`, hinglish: `${w} ke kitne rupaye?`, en: `How much for ${w}?` } })] };
+    }
+    return { ...p, items: lines, issues: [...drop(p.issues), ...learned, issue('amount', 'bill_total_missing', true, { message: {
+      hi: `पूरे बिल के कितने रुपये? (${lines.length} चीज़ें)`, hinglish: `Poore bill ke kitne rupaye? (${lines.length} cheezein)`, en: `How much for the whole bill (${lines.length} items)?` } })] };
+  }
+  const r = price(p.product);
+  if (!r && p.product) {
+    const w = what({ ...p, unit: p.unit || p.product.unit });
+    return { ...p, issues: [...drop(p.issues), issue('amount', 'item_price_missing', true, { message: {
+      hi: `${w} के कितने रुपये?`, hinglish: `${w} ke kitne rupaye?`, en: `How much for ${w}?` } })] };
+  }
+  if (!r) return p;
+  const q = p.quantity ?? 1;
+  return { ...p, quantity: q, unit: p.unit || p.product.unit, rate: r, amount: round2(q * r), issues: [...drop(p.issues), issue('amount', 'price_learned', false)] };
+}
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Nothing said about paying: a sale to a named person ("Ramesh ko 500 ka maal de diya") is
+ * udhaar, anything else is the shop's usual mode (cash, or UPI where most sales are UPI).
+ * Saved straight away, with a switch on the saved line.
+ */
+function settleMode(proposals, text, env = {}) {
+  const said = paidSaid(text);
+  return proposals.map((p) => {
+    const unclear = (p.issues || []).some((i) => i.code === 'mode_unclear');
+    if (p.type !== 'cash_sale' || (said && !unclear)) return p;
+    const issues = (p.issues || []).filter((i) => i.code !== 'mode_unclear');
+    if (p.customer && ['matched', 'new'].includes(p.customer.status)) {
+      return { ...p, type: 'credit_sale', payment_mode: 'credit', issues: [...issues, issue('type', 'type_assumed', false, { options: ['credit_sale', 'cash_sale'] })] };
+    }
+    return { ...p, payment_mode: env.payDefault || 'cash', issues: [...issues, issue('mode', 'mode_assumed', false)] };
+  });
 }
 
 function pickAmount(money, loose) {
@@ -714,7 +1152,10 @@ const ISSUE_TEXT = {
   customer_ambiguous: { hi: 'इस नाम के एक से ज़्यादा ग्राहक हैं — कौन से?', hinglish: 'Is naam ke ek se zyada customer hain — kaun se?', en: 'More than one customer has this name — which one?' },
   customer_new: { hi: 'यह नया ग्राहक है — खाता नया खुलेगा।', hinglish: 'Yeh naya customer hai — naya khata khulega.', en: 'New customer — a new khata will be opened.' },
   customer_fuzzy: { hi: 'नाम मिलता-जुलता लगा — एक बार देख लीजिए।', hinglish: 'Naam milta-julta laga — ek baar check kar lijiye.', en: 'Name was a close match — please check.' },
-  mode_unclear: { hi: 'नकद दिया या उधार?', hinglish: 'Cash mein ya udhaar?', en: 'Was it cash or credit (udhaar)?' },
+  type_assumed: { hi: 'उधार में लिखा। पैसे आए थे तो बदलें।', hinglish: 'Udhaar mein likha. Paise aaye the to badlein.', en: 'Written as udhaar. Change it if they paid.' },
+  mode_assumed: { hi: 'भुगतान नहीं बोला, सामान्य तरीका लगाया।', hinglish: 'Payment nahi bola, usual mode lagaya.', en: 'Payment not said, used the usual mode.' },
+  price_learned: { hi: 'दाम पिछली बिक्री से।', hinglish: 'Daam pichhli sale se.', en: 'Price from earlier sales.' },
+  mode_unclear: { hi: 'पैसे कैसे दिए — नकद, UPI या उधार?', hinglish: 'Paise kaise diye — cash, UPI ya udhaar?', en: 'How did they pay — cash, UPI or udhaar?' },
   type_unclear: { hi: 'यह बिक्री है, उधार, वसूली या खर्चा?', hinglish: 'Yeh sale hai, udhaar, vasooli ya kharcha?', en: 'Is this a sale, credit, collection or expense?' },
   date_past: { hi: 'तारीख़: पिछला दिन — देख लीजिए।', hinglish: 'Date pichla din hai — check kar lijiye.', en: 'This is for an earlier date — please check.' },
   split_partial: { hi: 'कुछ पैसे अभी दिए, बाकी उधार में लिखा।', hinglish: 'Kuch paise abhi diye, baaki udhaar mein likha.', en: 'Part paid now, the rest goes on credit.' },
@@ -746,7 +1187,7 @@ function parseQuery(tokens, text, env, today) {
   const cust = findCustomer(tokens, env.customers, { allowNew: false });
   const pron = /\b(uska|uske|unka|unke|iska|iske|inka)\b/.test(text);
   const product = findProduct(tokens, env.products);
-  const aboutCredit = /\b(udhar|udhari|baki|bakaya|dena|dene|lena|lene|hisab|khata|balance|outstanding|owe)\b/.test(text);
+  const aboutCredit = /\b(udhar|udhari|baki|bakaya|dena|dene|lena|lene|hisab|khata|balance|outstanding|ove|oves)\b/.test(text);
 
   if (/\b(kal)\b/.test(text) && /\b(aj)\b/.test(text) || /\b(compar\w*|mukabl\w*|tulna|banam|vs)\b/.test(text) || /\bkal se (jyada|jada|kam|kitn\w*|behtar|acha)\b/.test(text)) {
     return { intent: 'compare_yesterday', period };
@@ -783,11 +1224,11 @@ function parseQuery(tokens, text, env, today) {
   if (/\b(mal|stock|stok|saman)\b/.test(text) && /\b(kharid\w*|mangva\w*|purchase)\b/.test(text)) return { intent: 'stock_bought', period: /\b(aj|kal|hafte|hafta|week|mahine|mahina|month)\b/.test(text) ? period : periodOf('hafte', today) };
   if (/\bkharch|expense/.test(text)) return { intent: 'expenses', period };
   if (/\b(khatam|khatm|khtam|kam ho|kam hai|kam he|low|mangvana|mangana|order|bharna|shortage)\b/.test(text)) return { intent: 'low_stock' };
-  if (product && /\b(kitn\w*|bach\w*|stock|hai)\b/.test(text)) return { intent: 'product_stock', product };
+  if (product && /\b(kitn\w*|bach\w*|stock|hai|left)\b/.test(text)) return { intent: 'product_stock', product };
   if (/\b(udhar|baki)\b/.test(text)) return { intent: 'total_outstanding' };
   if (/\b(cash|nakad|galle|haath me)\b/.test(text)) return { intent: 'cash_in', period };
-  if (/\b(sale|bikri|bik|kamai|gala|gale|bech|dhanda|sales|vikri)\w*/.test(text)) {
-    const mode = /\b(upi|paytm|phonepe|gpay|online)\b/.test(text) ? 'upi' : /\b(cash|nakad|nagad)\b/.test(text) ? 'cash' : undefined;
+  if (/\b(sale|sel|sold|bikri|bik|kamai|gala|gale|bech|dhanda|sales|vikri)\w*/.test(text)) {
+    const mode = UPI_RE.test(text) ? 'upi' : CASH_RE.test(text) ? 'cash' : undefined;
     return { intent: 'sales', period, ...(mode ? { mode } : {}) };
   }
   if (/\b(hisab|summary|report|closing|din ka|band|pura)\b/.test(text)) return { intent: 'daily_summary', period };

@@ -10,7 +10,14 @@ const db = openDb(':memory:', { seed: false });
 const { seedSample } = await import('../server/db.js');
 seedSample(db, TODAY);
 const env = (context = {}) => ({ customers: L.listCustomers(db), products: L.listProducts(db), context, today: TODAY });
-const parse = (s, ctx) => parseUtterance(s, env(ctx));
+// ctx: conversation context, plus payDefault (the shop's usual mode) and prices (learned, by item name)
+const parse = (s, ctx = {}) => {
+  const { payDefault, prices, ...context } = ctx;
+  const e = env(context);
+  if (prices) e.products = e.products.map((p) => ({ ...p, price: prices[p.name] ?? p.price }));
+  if (payDefault) e.payDefault = payDefault;
+  return parseUtterance(s, e);
+};
 const num = (s) => findNumbers(normalize(s).tokens).map((x) => x.value);
 
 test('Indian number words', () => {
@@ -87,9 +94,10 @@ test('spoken self-correction uses the last amount and says so', () => {
   assert.ok(p.issues.some((i) => i.code === 'amount_corrected' && !i.blocking));
 });
 
-test('cash or credit unclear asks', () => {
+test('goods to a named customer with no payment word is udhaar, with a switch, never a question', () => {
   const [p] = parse('Imran ne 150 ka saman liya').proposals;
-  assert.ok(p.issues.some((i) => i.code === 'mode_unclear'));
+  assert.equal(p.type, 'credit_sale');
+  assert.ok(p.issues.some((i) => i.code === 'type_assumed' && !i.blocking));
 });
 
 test('unknown customer is proposed as a new khata (not silently created)', () => {
@@ -317,4 +325,239 @@ test('supplier on purchases and expenses', () => {
   assert.equal(a.supplier, 'Agarwal Traders');
   assert.equal(a.rate, 45);
   assert.equal(parse('doodh wale ko 1500 diye').proposals[0].supplier, 'Doodh wale');
+});
+
+test('bill: "aur 1 Maggi" is a count, and one price after the items is the bill total', () => {
+  const r = parse('2 kilo cheeni aur 1 Maggi, 110 rupaye UPI');
+  assert.equal(r.proposals.length, 1);
+  const [p] = r.proposals;
+  assert.equal(p.amount, 110, 'the 1 is how many Maggi, not ₹1 of cheeni');
+  assert.equal(p.payment_mode, 'upi');
+  assert.deepEqual(p.items.map((i) => [i.product?.name, i.quantity, i.amount]), [['Cheeni (Sugar)', 2, null], ['Maggi', 1, null]]);
+});
+
+test('bill: items and a price with no payment word is a cash sale saved without asking', () => {
+  const [p, ...rest] = parse('2 kilo cheeni aur 1 Maggi, 110 rupaye').proposals;
+  assert.equal(rest.length, 0);
+  assert.equal(p.type, 'cash_sale');
+  assert.equal(p.amount, 110);
+  assert.equal(p.payment_mode, 'cash');
+  assert.deepEqual(p.issues.filter((i) => i.blocking), []);
+  assert.ok(p.issues.some((i) => i.code === 'mode_assumed'));
+});
+
+test('a plain sale with no word about paying uses the usual mode; one that says it is not marked', () => {
+  const ask = parse('do sau ka saman becha').proposals[0];
+  assert.equal(ask.payment_mode, 'cash');
+  assert.ok(ask.issues.some((i) => i.code === 'mode_assumed' && !i.blocking));
+  assert.equal(parse('do sau ka saman becha', { payDefault: 'upi' }).proposals[0].payment_mode, 'upi');
+  const cash = parse('do sau ka saman becha, cash').proposals[0];
+  assert.equal(cash.payment_mode, 'cash');
+  assert.ok(!cash.issues.some((i) => i.field === 'mode'));
+});
+
+test('a bare amount at the counter is a sale, saved without a question', () => {
+  const [p] = parse('500').proposals;
+  assert.equal(p.type, 'cash_sale');
+  assert.equal(p.amount, 500);
+  assert.deepEqual(p.issues.filter((i) => i.blocking), []);
+  const q = parse('200 diye').proposals[0];
+  assert.equal(q.type, null, '"diye" could be paying a supplier: not guessed');
+});
+
+test('a person and an amount with no verb is udhaar, with a switch to "paise aaye"', () => {
+  const [p] = parse('Ramesh 300').proposals;
+  assert.equal(p.type, 'credit_sale');
+  assert.equal(p.customer.name, 'Ramesh');
+  const sw = p.issues.find((i) => i.code === 'type_assumed');
+  assert.equal(sw.blocking, false);
+  assert.deepEqual(sw.options, ['credit_sale', 'collection']);
+});
+
+test('counter bugs: phonepe is UPI, chai patti is sold, items that arrived are stock, khatam is zero', () => {
+  assert.equal(parse('teen sau bees phonepe').proposals[0].payment_mode, 'upi');
+  assert.equal(parse('chai patti 50 ka').proposals[0].type, 'cash_sale');
+  assert.equal(parse('chai 40 diye').proposals[0].type, 'expense');
+  const a = parse('20 Maggi aaye').proposals[0];
+  assert.equal(a.type, 'stock_add');
+  assert.equal(a.quantity, 20);
+  const k = parse('Maggi khatam').proposals[0];
+  assert.equal(k.type, 'stock_set');
+  assert.equal(k.quantity, 0);
+  assert.equal(parse('aaj subah se 12 customer aaye, sab mila ke 3400 ka dhanda hua').proposals.length, 1);
+});
+
+test('items with counts and no rupees are a sale priced from earlier sales', () => {
+  const prices = { Maggi: 14 };
+  const [p] = parse('do Maggi', { prices }).proposals;
+  assert.equal(p.type, 'cash_sale');
+  assert.equal(p.quantity, 2);
+  assert.equal(p.amount, 28);
+  assert.ok(p.issues.some((i) => i.code === 'price_learned'));
+  const [n] = parse('ek doodh').proposals;
+  assert.equal(n.type, 'cash_sale');
+  assert.deepEqual(n.issues.filter((i) => i.blocking).map((i) => i.code), ['amount_missing'], 'never sold before: only the amount is asked');
+  assert.equal(parse('Ramesh').kind, 'unknown');
+});
+
+test('paav and aadha are quarter and half kilos, and the item comes along', () => {
+  const [p] = parse('ek paav cheeni 15').proposals;
+  assert.equal(p.type, 'cash_sale');
+  assert.equal(p.quantity, 0.25);
+  assert.equal(p.unit, 'kg');
+  assert.equal(p.product.name, 'Cheeni (Sugar)');
+  assert.equal(parse('aadha kilo cheeni 25').proposals[0].quantity, 0.5);
+  assert.equal(parse('do paav cheeni 30 cash').proposals[0].quantity, 0.5);
+});
+
+test('the onboarding example phrase gives one ₹110 bill', () => {
+  const [p, ...rest] = parse('2 kilo cheeni, 1 Maggi, 110 rupaye, UPI').proposals;
+  assert.equal(rest.length, 0);
+  assert.equal(p.amount, 110);
+  assert.equal(p.payment_mode, 'upi');
+});
+
+test('on the Maal page a number next to an item is a stock count, never rupees', () => {
+  const [m] = parse('Maggi 20', { stock: true }).proposals;
+  assert.equal(m.type, 'stock_set');
+  assert.equal(m.quantity, 20);
+  assert.equal(parse('cheeni 15 kilo aur atta 30 kilo', { stock: true }).proposals.length, 2);
+  assert.equal(parse('20 Maggi aaye', { stock: true }).proposals[0].type, 'stock_add');
+  assert.equal(parse('500 ka maal aaya', { stock: true }).proposals[0].type, 'stock_purchase', 'rupees are still a purchase');
+  assert.equal(parse('Maggi 20').proposals[0].type, 'cash_sale', 'off the Maal page it is a sale');
+});
+
+// Gaps found by the synthetic test set (scripts/synth); each line was a real miss.
+test('numbers: every Hindi number word, Latin and Devanagari, and how they join', () => {
+  assert.deepEqual(num('paintalis rupaye'), [45]);
+  assert.deepEqual(num('teen sau nabbe'), [390]);
+  assert.deepEqual(num('chhabbees sau pachaas'), [2650]);
+  assert.deepEqual(num('तेईस'), [23], 'तेईस must not become तीस');
+  assert.deepEqual(num('तीस'), [30]);
+  assert.deepEqual(num('साठ रुपये'), [60], 'साठ is 60; साथ is "with"');
+  assert.deepEqual(num('3 sau 50'), [350]);
+  assert.deepEqual(num('500 300'), [500, 300], 'two bare amounts stay two');
+  assert.deepEqual(num('6 dedh sau'), [6, 150]);
+  assert.deepEqual(num('41.'), [41], 'a full stop is not part of the number');
+});
+
+test('synthetic-set fixes: payment words, counts next to items, multi-word items', () => {
+  const one = (s, ctx) => { const r = parse(s, ctx); assert.equal(r.kind, 'proposals', s); assert.equal(r.proposals.length, 1, s); return r.proposals[0]; };
+  let p = one('तीन सौ पचास का सामान बेचा, पेटीएम');
+  assert.equal(p.amount, 350); assert.equal(p.payment_mode, 'upi');
+  assert.equal(one('185 google pay').payment_mode, 'upi');
+  p = one('4 sabun becha 140 ka');
+  assert.equal(p.product.name, 'Sabun (Soap)'); assert.equal(p.quantity, 4); assert.equal(p.amount, 140);
+  p = one('do sabun becha 70 ka');
+  assert.equal(p.quantity, 2); assert.equal(p.amount, 70);
+  p = one('Maggi 1 diya chaudah mein UPI');
+  assert.equal(p.quantity, 1); assert.equal(p.amount, 14); assert.equal(p.payment_mode, 'upi');
+  p = one('चाय पत्ती पाँच ₹600 रुपये');
+  assert.equal(p.quantity, 5); assert.equal(p.amount, 600);
+  p = one('हाँ नमक 6 डेढ़ सौ रुपये');
+  assert.equal(p.quantity, 6); assert.equal(p.amount, 150);
+  p = one('ek liter sarson tel 170 rupaye cash');
+  assert.equal(p.product.name, 'Sarson Tel (Oil)'); assert.equal(p.quantity, 1); assert.equal(p.amount, 170);
+  p = one('teen sau nabbe nakad');
+  assert.equal(p.amount, 390); assert.equal(p.product ?? null, null, 'a spoken amount is not an item');
+  assert.equal(one('Maggi 14').amount, 14, 'alone, the number by an item is still the price');
+});
+
+test('synthetic-set fixes: arrivals, wholesale, money sent, expenses, questions', () => {
+  const one = (s, ctx) => { const r = parse(s, ctx); assert.equal(r.kind, 'proposals', s); return r.proposals[0]; };
+  let p = one('पाँच किलो आटा आए');
+  assert.equal(p.type, 'stock_add'); assert.equal(p.product.name, 'Atta'); assert.equal(p.quantity, 5);
+  assert.equal(one('20 kg gud arrived').type, 'stock_add');
+  p = one('thok se 4600 ka saamaan liya');
+  assert.equal(p.type, 'stock_purchase'); assert.equal(p.customer?.status ?? 'none', 'none');
+  p = one('Ramesh ne 1750 UPI se bheje');
+  assert.equal(p.type, 'collection'); assert.equal(p.payment_mode, 'upi');
+  assert.equal(one('Ramesh cleared 1150 of credit').type, 'collection');
+  assert.equal(one('मोहन से 470 रुपये मिल गए').type, 'collection');
+  p = one('light bill 430 rupaye');
+  assert.equal(p.type, 'expense'); assert.equal(p.category, 'electricity');
+  assert.equal(one('हेल्पर की तनख्वाह, 4500 रुपये दिए').category, 'salary');
+  p = one('चाय नाश्ता, 280 रुपये दिए');
+  assert.equal(p.type, 'expense'); assert.equal(p.category, 'chai-nashta'); assert.equal(p.product, null);
+  assert.equal(one('maggi finished').quantity, 0);
+  assert.equal(one('tel saath bache hain', { stock: true }).quantity, 60);
+  assert.equal(one('नमक आठ।', { stock: true }).quantity, 8);
+  const q = parse('how much does Ramesh owe');
+  assert.equal(q.kind, 'query'); assert.equal(q.query.intent, 'customer_balance');
+});
+
+test('synthetic-set fixes: "got X back from Y", word-after-word numbers, English tens', () => {
+  const one = (s) => { const r = parse(s); assert.equal(r.kind, 'proposals', s); return r.proposals[0]; };
+  assert.equal(one('got 190 back from Ramesh').type, 'collection');
+  let p = one('maggi baarah ek sau sattar ka');
+  assert.equal(p.quantity, 12); assert.equal(p.amount, 170);
+  p = one('cheeni aath do sau painsath ka');
+  assert.equal(p.quantity, 8); assert.equal(p.amount, 265);
+  assert.deepEqual(num('twenty five rupees'), [25]);
+  assert.deepEqual(num('ek sau ek'), [101]);
+  assert.equal(one('two packet maggi').quantity, 2);
+});
+
+test('Hinglish loanwords: plural units, dozen, wholesaler', () => {
+  const one = (s) => { const r = parse(s); assert.equal(r.kind, 'proposals', s); return r.proposals[0]; };
+  let p = one('2 litres tel 340 cash');
+  assert.equal(p.quantity, 2); assert.equal(p.amount, 340);
+  p = one('10 packets maggi kharide 120 ke');
+  assert.equal(p.quantity, 10); assert.equal(p.amount, 120);
+  assert.equal(one('दो दर्जन अंडे 168').quantity, 24);
+  p = one('wholesaler ko 15000 diye saman ke');
+  assert.equal(p.type, 'stock_purchase'); assert.equal(p.customer?.status ?? 'none', 'none');
+});
+
+// Real Sarvam transcripts from the audio round trip (scripts/synth/roundtrip.js)
+test('Samajh reads speech-to-text output: English in Devanagari, Gujarati script, split tails', () => {
+  const one = (s) => { const r = parse(s); assert.equal(r.kind, 'proposals', s); assert.equal(r.proposals.length, 1, s); return r.proposals[0]; };
+  let p = one('एक कस्टमर ने 480 का सामान लिया और पेटीएम कर दिया।');
+  assert.equal(p.amount, 480); assert.equal(p.payment_mode, 'upi'); assert.ok(!['matched', 'new'].includes(p.customer?.status), 'a "customer" is nobody by name');
+  assert.equal(one('सोल्ड गुड्स वर्थ 1200 पेड बाय यू पी आई।').payment_mode, 'upi');
+  assert.equal(one('होलसेलर को 15000 दिए सामान के।').type, 'stock_purchase');
+  p = one('1 કિલો સુજી 45 નગાડ.');
+  assert.equal(p.amount, 45); assert.equal(p.payment_mode, 'cash');
+  p = one('काली मिर्च 50 ग्राम, 60 ऑनलाइन।');
+  assert.equal(p.amount, 60); assert.equal(p.payment_mode, 'upi');
+  assert.equal(one('आज का किराया 300 दिया ऑटो का।').category, 'transport');
+  p = one('2 किलो चावल दिए, ₹120 फोनपे से।');
+  assert.equal(p.amount, 120); assert.equal(p.payment_mode, 'upi'); assert.equal(p.quantity, 2);
+  p = one('मैगी, 10, 140 रुपये।');
+  assert.equal(p.quantity, 10); assert.equal(p.amount, 140);
+  assert.equal(one('फिनाइल की बोतल 85 रुपये').type, 'cash_sale');
+  // commas the recogniser adds between a count and its item
+  p = one('5, मैगी गए ₹70।');
+  assert.equal(p.quantity, 5); assert.equal(p.amount, 70);
+  p = one('20 किलो चीनी खरीदी, 900 में।');
+  assert.equal(p.type, 'stock_purchase'); assert.equal(p.amount, 900);
+  const st = parse('मैगी, 18।', { stock: true });
+  assert.equal(st.proposals.length, 1); assert.equal(st.proposals[0].quantity, 18);
+});
+
+test('with a bill open, "ho gaya" / "bas" / "likh do" lodge it; without one they are nothing', () => {
+  const env = (bill) => ({ customers: [], products: [], context: bill ? { bill: true } : {} });
+  for (const t of ['ho gaya', 'bas', 'likh do', 'हो गया', 'बस']) {
+    const r = parseUtterance(t, env(true));
+    assert.equal(r.kind, 'command', t);
+    assert.equal(r.command, 'confirm', t);
+  }
+  assert.equal(parseUtterance('ho gaya', env(false)).kind, 'empty');
+  // an item said while the bill is open is still an item
+  assert.equal(parseUtterance('Maggi 14', env(true)).kind, 'proposals');
+});
+
+test('a bill said without commas, as speech comes: "2 kilo cheeni 1 maggi" is two items, not cheeni for ₹1', () => {
+  for (const s of ['2 kilo cheeni 1 maggi', '2 kilo cheeni ek maggi']) {
+    const p = parse(s).proposals[0];
+    assert.deepEqual(p.items.map((i) => [i.product?.name.split(' (')[0], i.quantity]), [['Cheeni', 2], ['Maggi', 1]], s);
+    assert.notEqual(p.amount, 1, s);
+  }
+  // a price said between items is still a price
+  const q = parse('cheeni 45 maggi 14').proposals[0];
+  assert.deepEqual(q.items.map((i) => i.amount), [45, 14]);
+  // a long bill where only some items have prices: each price stays on its own item
+  const r = parse('2 kilo cheeni 1 maggi, 1 kilo toor dal 160, 2 parle g 10, 1 litre doodh 60').proposals;
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].items.map((i) => [String(i.product?.name || i.name).split(/[ (-]/)[0], i.amount ?? null]).slice(2), [['Toor', 160], ['Parle', 10], ['Dudh', 60]]); // a new item keeps its sound-alike spelling
 });

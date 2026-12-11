@@ -66,7 +66,7 @@ export function Rows({ children, className }) {
 export function CircleButton({ label, onClick, children, className, dark = false, ...rest }) {
   return (
     <button type="button" aria-label={label} onClick={onClick} {...rest}
-      className={cx('grid size-11 shrink-0 place-items-center rounded-full border-0 text-[1.1875rem] shadow-card', dark ? 'bg-white/10 text-white shadow-none' : 'bg-white text-ink', className)}>
+      className={cx('grid size-11 shrink-0 place-items-center rounded-full border-0 text-[1.25rem] shadow-card', dark ? 'bg-white/10 text-white shadow-none' : 'bg-white text-ink', className)}>
       {children}
     </button>
   );
@@ -90,14 +90,14 @@ export function PageTitle({ children, right }) {
   );
 }
 export function SectionLabel({ children, className }) {
-  return <h2 className={cx('m-0 px-6 pt-[18px] pb-1.5 text-[0.8125rem] font-bold tracking-[.06em] text-sub uppercase', className)}>{children}</h2>;
+  return <h2 className={cx('m-0 px-6 pt-[18px] pb-1.5 text-[0.9375rem] font-semibold text-sub', className)}>{children}</h2>; // sentence case: capitals mean nothing in Devanagari or Tamil
 }
 /** A big rupee figure: small lime ₹, large digits. */
 export function BigMoney({ paise, size = 58, symbolColor = 'var(--color-lime)', className, children }) {
   return (
     <div className={cx('num flex items-start gap-1', className)}>
       <span className="font-bold" style={{ fontSize: `${(size * 0.48) / 16}rem`, color: symbolColor, marginTop: `${(size * 0.16) / 16}rem` }}>₹</span>
-      <span className="font-extrabold tracking-[-.045em]" style={{ fontSize: `${size / 16}rem`, lineHeight: 1.1 }}>{children ?? digits(paise)}</span>
+      <span className="font-extrabold tracking-[-.02em]" style={{ fontSize: `${size / 16}rem`, lineHeight: 1.1 }}>{children ?? digits(paise)}</span>
     </div>
   );
 }
@@ -222,7 +222,7 @@ export function Toaster({ children, labels = { undo: 'Undo', edit: 'Edit' } }) {
         {t && (
           <div key={t.id} className="pointer-events-auto flex min-h-[52px] animate-in items-center gap-2.5 rounded-[26px] bg-ink py-1.5 pr-1.5 pl-3.5 text-[0.9375rem] font-semibold text-white shadow-toast">
             <span className={cx('grid size-[26px] shrink-0 place-items-center rounded-full text-[0.875rem]', t.error ? 'bg-udh text-white' : 'bg-lime text-forest')}>{t.error ? '!' : <Check weight="bold" />}</span>
-            <span className="min-w-0 flex-1 py-1 leading-tight">{t.text}{t.sub && <span className="block text-[0.8125rem] font-medium text-white/70">{t.sub}</span>}</span>
+            <span className="min-w-0 flex-1 py-1 leading-tight">{t.text}{t.sub && <span className="block text-[0.875rem] font-medium text-white/70">{t.sub}</span>}</span>
             {t.edit && <button type="button" onClick={() => act(t.edit)} className="h-[42px] shrink-0 rounded-full border-0 bg-white/10 px-3.5 text-[0.9375rem] font-bold text-white">{labels.edit}</button>}
             {t.undo && <button type="button" onClick={() => act(t.undo)} className="h-[42px] shrink-0 rounded-full border-0 bg-lime px-[18px] text-[0.9375rem] font-bold text-forest">{labels.undo}</button>}
           </div>
@@ -278,7 +278,7 @@ export function Orb({ on, children, size = 200 }) {
   const spin = (s, rev) => ({ animation: on ? `spin ${s}s linear infinite${rev ? ' reverse' : ''}` : 'none' });
   const morph = (s, d = 0) => ({ animation: on ? `m-morph ${s}s ease-in-out infinite ${d}s` : 'none', borderRadius: '50%' });
   return (
-    <div className="relative grid place-items-center" style={{ width: size, height: size }}>
+    <div className="relative grid place-items-center" style={{ width: size, height: size, transition: 'width .5s var(--ease-out-soft), height .5s var(--ease-out-soft)' }}>
       <span className="absolute inset-0" style={spin(14)}><span className="absolute inset-0" style={{ ...morph(7), background: 'radial-gradient(circle at 30% 30%,rgba(197,242,122,.5),rgba(197,242,122,.06) 70%)' }} /></span>
       <span className="absolute inset-5" style={spin(9, true)}><span className="absolute inset-0" style={{ ...morph(5, -2), background: 'radial-gradient(circle at 70% 30%,rgba(61,214,140,.8),rgba(23,168,107,.2) 72%)' }} /></span>
       <span className="absolute inset-[42px]" style={spin(6)}><span className="absolute inset-0" style={{ ...morph(4, -1), background: 'radial-gradient(circle at 40% 35%,#EAFFC4,#C5F27A 55%,#8FCB45)', boxShadow: '0 0 50px rgba(197,242,122,.5)' }} /></span>

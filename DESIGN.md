@@ -19,7 +19,7 @@ Text is ink `#0F1F17`; secondary text `#5C6459`. All tokens live in the `@theme`
 
 ## Type
 
-Noto Sans for UI and numbers (with `.num` tabular figures), Mukta for Hindi, Noto Sans Tamil for Tamil. Page titles 28–30 px extrabold with tight tracking; hero amounts 44–64 px bold with a smaller raised ₹.
+Mukta for everything in Latin and Devanagari (numbers use `.num` tabular figures), Noto Sans Tamil for Tamil. Both ship inside the app via `@fontsource` (weights 400, 600, 700, 800), so they work offline. Smallest text is 12 px (nav labels); body copy starts at 14 px. Page titles 28–30 px extrabold with tight tracking; hero amounts 44–64 px bold with a smaller raised ₹.
 
 ## Parts
 
