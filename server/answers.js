@@ -16,6 +16,8 @@ const PERIOD = {
   yesterday: { hi: 'कल', hinglish: 'Kal', en: 'Yesterday' },
   week: { hi: 'पिछले 7 दिन में', hinglish: 'Pichhle 7 din mein', en: 'In the last 7 days' },
   month: { hi: 'पिछले 30 दिन में', hinglish: 'Pichhle 30 din mein', en: 'In the last 30 days' },
+  this_month: { hi: 'इस महीने', hinglish: 'Is mahine', en: 'This month' },
+  day: { hi: 'उस दिन', hinglish: 'Us din', en: 'That day' },
 };
 
 const t = (hi, hinglish, en) => ({ hi, hinglish, en });

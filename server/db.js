@@ -60,6 +60,40 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE INDEX IF NOT EXISTS idx_txn_date ON transactions(business_date);
 CREATE INDEX IF NOT EXISTS idx_txn_customer ON transactions(customer_id);
 
+-- The cash count that closed each day, so every phone sees the same closed days.
+CREATE TABLE IF NOT EXISTS day_closes (
+  business_date   TEXT PRIMARY KEY,
+  opening_paise   INTEGER,
+  expected_paise  INTEGER NOT NULL,
+  counted_paise   INTEGER NOT NULL,
+  upi_paise       INTEGER,
+  created_at      TEXT NOT NULL
+);
+
+-- People the shop orders stock from, with a WhatsApp number for the order list.
+CREATE TABLE IF NOT EXISTS suppliers (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  phone       TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+
+-- What happened with a supplier: an order list sent, a bill taken on credit (the shop
+-- owes it), or money paid against bills. A payment also writes a stock_purchase row
+-- (transaction_id) so cash-out totals stay right. Owed = bills - payments.
+CREATE TABLE IF NOT EXISTS supplier_entries (
+  id              TEXT PRIMARY KEY,
+  request_id      TEXT UNIQUE,
+  supplier_id     TEXT NOT NULL REFERENCES suppliers(id),
+  kind            TEXT NOT NULL CHECK (kind IN ('order','bill','paid')),
+  amount_paise    INTEGER,
+  text            TEXT,
+  transaction_id  TEXT,
+  business_date   TEXT NOT NULL,
+  created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_supentry_supplier ON supplier_entries(supplier_id);
+
 CREATE TABLE IF NOT EXISTS inventory_events (
   id              TEXT PRIMARY KEY,
   request_id      TEXT UNIQUE,
@@ -106,6 +140,9 @@ function migrate(db) {
     if (!have.has(col)) db.exec(`ALTER TABLE transactions ADD COLUMN ${col} ${type}`);
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_txn_bill ON transactions(bill_no)');
+  // a removed customer is hidden, not deleted: their old entries still point at them
+  const cust = new Set(db.prepare('PRAGMA table_info(customers)').all().map((c) => c.name));
+  if (!cust.has('removed_at')) db.exec('ALTER TABLE customers ADD COLUMN removed_at TEXT');
   numberBills(db);
 }
 
@@ -125,16 +162,19 @@ export function newId(prefix) {
 
 export function openDb(file = process.env.MUNSHI_DB_PATH || './data/munshi.db', { seed = true } = {}) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  // only a brand-new book gets the sample shop; a book the owner cleared stays empty
+  const fresh = file === ':memory:' || !fs.existsSync(file);
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
   migrate(db);
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM customers').get();
-  if (seed && n === 0) seedSample(db);
+  if (seed && fresh && n === 0) seedSample(db);
   return db;
 }
 
 /** Run fn inside a SQLite transaction; rolls back on throw. */
 export function tx(db, fn) {
+  if (db.isTransaction) return fn(); // nested: the outer call commits or rolls back the lot
   db.exec('BEGIN IMMEDIATE');
   try {
     const out = fn();

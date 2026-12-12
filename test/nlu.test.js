@@ -396,7 +396,8 @@ test('items with counts and no rupees are a sale priced from earlier sales', () 
   assert.ok(p.issues.some((i) => i.code === 'price_learned'));
   const [n] = parse('ek doodh').proposals;
   assert.equal(n.type, 'cash_sale');
-  assert.deepEqual(n.issues.filter((i) => i.blocking).map((i) => i.code), ['amount_missing'], 'never sold before: only the amount is asked');
+  assert.deepEqual(n.issues.filter((i) => i.blocking).map((i) => i.code), ['item_price_missing'], 'never sold before: only the price is asked');
+  assert.equal(n.items[0].name, 'Dudh', 'and the item keeps its name');
   assert.equal(parse('Ramesh').kind, 'unknown');
 });
 
@@ -560,4 +561,19 @@ test('a bill said without commas, as speech comes: "2 kilo cheeni 1 maggi" is tw
   const r = parse('2 kilo cheeni 1 maggi, 1 kilo toor dal 160, 2 parle g 10, 1 litre doodh 60').proposals;
   assert.equal(r.length, 1);
   assert.deepEqual(r[0].items.map((i) => [String(i.product?.name || i.name).split(/[ (-]/)[0], i.amount ?? null]).slice(2), [['Toor', 160], ['Parle', 10], ['Dudh', 60]]); // a new item keeps its sound-alike spelling
+});
+
+test('a new loose item with only its quantity becomes a named bill line, in any order', () => {
+  const items = (t) => (parse(t).proposals[0].items || []).map((i) => [i.name, i.quantity, i.unit]);
+  assert.deepEqual(items('jeera paav bhar'), [['Jira', 0.25, 'kg']], '"bhar" is not an item');
+  assert.deepEqual(items('ek kilo jeera'), [['Jira', 1, 'kg']]);
+  assert.deepEqual(items('jeera paav bhar aur haldi 100 gram'), [['Jira', 0.25, 'kg'], ['Haldi', 100, 'g']], 'each line keeps its own quantity');
+  assert.equal(parse('Ramesh 200 aur Mohan 300').proposals[0].items, undefined, 'people with amounts are not goods');
+});
+
+test('Maal page modes: "Maal aaya" adds every count, "Ginti" sets it unless the words say it came in', () => {
+  assert.equal(parse('Maggi 20', { stock: 'add' }).proposals[0].type, 'stock_add');
+  assert.equal(parse('Maggi 20', { stock: 'count' }).proposals[0].type, 'stock_set');
+  assert.equal(parse('20 Maggi aaye', { stock: 'count' }).proposals[0].type, 'stock_add');
+  assert.equal(parse('Maggi 20', {}).proposals[0].type, 'cash_sale', 'off the Maal page it is still a sale');
 });

@@ -1,10 +1,9 @@
 import { createRoot } from 'react-dom/client';
-// One type family for Hinglish and Hindi (Mukta draws Latin and Devanagari as one system,
-// with equal-width digits for money), Noto Sans Tamil for Tamil. Bundled, not from a CDN.
-import '@fontsource/mukta/400.css';
-import '@fontsource/mukta/600.css';
-import '@fontsource/mukta/700.css';
-import '@fontsource/mukta/800.css';
+// Inter for Latin text and every number (clear at small sizes, equal-width digits for money),
+// Noto Sans Devanagari for Hindi (drawn to sit with Inter), Noto Sans Tamil for Tamil.
+// Bundled, not from a CDN; the browser only fetches the scripts a page actually uses.
+import '@fontsource-variable/inter/opsz.css';
+import '@fontsource-variable/noto-sans-devanagari/index.css';
 import '@fontsource/noto-sans-tamil/400.css';
 import '@fontsource/noto-sans-tamil/600.css';
 import '@fontsource/noto-sans-tamil/700.css';

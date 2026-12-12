@@ -40,6 +40,7 @@ function parseJson(s, fallback) {
 
 export function toPaise(input) {
   if (Number.isInteger(input.amount_paise)) return input.amount_paise;
+  if (typeof input.amount !== 'number' && typeof input.amount !== 'string') return NaN;
   const r = Number(input.amount);
   if (!Number.isFinite(r)) return NaN;
   return Math.round(r * 100);
@@ -55,9 +56,40 @@ export function listCustomers(db) {
       MAX(t.business_date) AS last_activity
     FROM customers c
     LEFT JOIN transactions t ON t.customer_id = c.id AND t.type != 'reversal' AND t.reversed_by_id IS NULL
+    WHERE c.removed_at IS NULL
     GROUP BY c.id
     ORDER BY balance_paise DESC, c.name`).all();
-  return rows.map(hydrateCustomer);
+  const since = owedSince(db);
+  return rows.map((r) => ({ ...hydrateCustomer(r), owed_since: r.balance_paise > 0 ? since.get(r.id) || r.last_activity : null }));
+}
+
+/**
+ * Per customer who owes: the date of the oldest udhaar not yet paid back. Payments clear the
+ * oldest udhaar first, so a small part payment does not make an old debt look new.
+ */
+function owedSince(db) {
+  const rows = db.prepare(`SELECT customer_id, type, amount_paise, business_date FROM transactions
+    WHERE type IN ('credit_sale','collection') AND customer_id IS NOT NULL AND ${ACTIVE}
+    ORDER BY business_date, created_at, rowid`).all();
+  const book = new Map(); // customer -> { lots: [[date, unpaid]], advance }
+  for (const r of rows) {
+    const b = book.get(r.customer_id) || book.set(r.customer_id, { lots: [], advance: 0 }).get(r.customer_id);
+    let a = r.amount_paise;
+    if (r.type === 'credit_sale') {
+      const used = Math.min(a, b.advance); b.advance -= used; a -= used;
+      if (a > 0) b.lots.push([r.business_date, a]);
+    } else {
+      while (a > 0 && b.lots.length) {
+        const lot = b.lots[0]; const take = Math.min(a, lot[1]);
+        lot[1] -= take; a -= take;
+        if (!lot[1]) b.lots.shift();
+      }
+      b.advance += a;
+    }
+  }
+  const since = new Map();
+  for (const [id, b] of book) if (b.lots.length) since.set(id, b.lots[0][0]);
+  return since;
 }
 
 function hydrateCustomer(r) {
@@ -77,13 +109,182 @@ export function customerBalance(db, customerId) {
   return r.bal;
 }
 
+/** An Indian mobile number as WhatsApp wants it: 91 and ten digits. Throws on anything else. */
+export function cleanPhone(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (d.length === 10) d = `91${d}`;
+  if (!/^91[6-9]\d{9}$/.test(d)) throw new LedgerError('invalid_phone', 'Phone number should be a 10-digit mobile number', 'phone');
+  return d;
+}
+
+/** A customer still on the khata with this name (case ignored), or null. */
+function customerNamed(db, name) {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  return db.prepare('SELECT id FROM customers WHERE removed_at IS NULL AND lower(name) = lower(?)').get(clean) || null;
+}
+
+/** The customer with this name, created if there is none: a typed name never splits one khata in two. */
+function customerFor(db, name) {
+  return customerNamed(db, name)?.id || createCustomer(db, { name }).id;
+}
+
 export function createCustomer(db, { name, aliases = [], note = null, phone = null }) {
   const clean = String(name || '').trim().replace(/\s+/g, ' ');
   if (clean.length < 2 || clean.length > 60) throw new LedgerError('invalid_name', 'Customer name must be 2–60 characters', 'name');
+  if (customerNamed(db, clean)) throw new LedgerError('duplicate_name', 'A customer with this name is already on the khata', 'name');
+  phone = phone ? cleanPhone(phone) : null;
   const id = newId('cus');
   db.prepare('INSERT INTO customers (id,name,aliases,note,phone,is_sample,created_at) VALUES (?,?,?,?,?,0,?)')
     .run(id, titleCase(clean), JSON.stringify(aliases), note, phone, nowIso());
   return getCustomer(db, id);
+}
+
+/** Edit a customer's name, note and number. A changed name stays as an alias so voice still finds them. */
+export function updateCustomer(db, id, { name, note, phone }) {
+  const c = getCustomer(db, id);
+  if (!c) throw new LedgerError('unknown_customer', 'Customer not found', 'customer_id');
+  const clean = String(name ?? c.name).trim().replace(/\s+/g, ' ');
+  if (clean.length < 2 || clean.length > 60) throw new LedgerError('invalid_name', 'Customer name must be 2–60 characters', 'name');
+  const same = customerNamed(db, clean);
+  if (same && same.id !== id) throw new LedgerError('duplicate_name', 'A customer with this name is already on the khata', 'name');
+  const next = titleCase(clean);
+  const aliases = next.toLowerCase() !== c.name.toLowerCase() && !c.aliases.some((a) => a.toLowerCase() === c.name.toLowerCase()) ? [...c.aliases, c.name] : c.aliases;
+  const n = note === undefined ? c.note : String(note || '').trim().slice(0, 80) || null;
+  const p = phone === undefined ? c.phone : phone ? cleanPhone(phone) : null;
+  db.prepare('UPDATE customers SET name=?, note=?, phone=?, aliases=? WHERE id=?').run(next, n, p, JSON.stringify(aliases), id);
+  return getCustomer(db, id);
+}
+
+/** Take a settled customer off the khata. Hidden, not deleted, so past entries keep their name. */
+export function removeCustomer(db, id) {
+  const c = getCustomer(db, id);
+  if (!c || c.removed_at) throw new LedgerError('unknown_customer', 'Customer not found', 'customer_id');
+  if (c.balance_paise !== 0) throw new LedgerError('balance_open', 'Settle the balance before removing', 'customer_id');
+  db.prepare('UPDATE customers SET removed_at=? WHERE id=?').run(nowIso(), id);
+  return { ok: true };
+}
+
+/** Save or clear a customer's WhatsApp number (for udhaar reminders). */
+export function setCustomerPhone(db, id, phone) {
+  const p = phone ? cleanPhone(phone) : null;
+  if (!db.prepare('UPDATE customers SET phone=? WHERE id=?').run(p, id).changes) throw new LedgerError('unknown_customer', 'Customer not found', 'customer_id');
+  return getCustomer(db, id);
+}
+
+const OWED = `COALESCE((SELECT SUM(CASE kind WHEN 'bill' THEN amount_paise WHEN 'paid' THEN -amount_paise ELSE 0 END)
+  FROM supplier_entries e WHERE e.supplier_id = s.id), 0)`;
+
+/** Suppliers with what the shop owes each and when it last sent them an order. */
+export function listSuppliers(db) {
+  return db.prepare(`SELECT s.*, ${OWED} AS owed_paise,
+    (SELECT MAX(business_date) FROM supplier_entries e WHERE e.supplier_id = s.id AND kind = 'order') AS last_order
+    FROM suppliers s ORDER BY lower(s.name)`).all();
+}
+
+/** One supplier and everything that happened with them, newest first. */
+export function getSupplier(db, id) {
+  const s = db.prepare(`SELECT s.*, ${OWED} AS owed_paise FROM suppliers s WHERE id = ?`).get(id);
+  if (!s) throw new LedgerError('unknown_supplier', 'Supplier not found', 'supplier_id');
+  const entries = db.prepare(`SELECT e.id, e.kind, e.amount_paise, e.text, e.business_date, e.created_at, e.transaction_id
+    FROM supplier_entries e WHERE supplier_id = ? ORDER BY created_at DESC LIMIT 100`).all(id);
+  // stock bought and paid on the spot under this supplier's name (not the payments above)
+  const bought = db.prepare(`SELECT id, 'bought' AS kind, amount_paise, note AS text, business_date, created_at
+    FROM transactions WHERE type = 'stock_purchase' AND ${ACTIVE} AND lower(supplier) = lower(?)
+    AND id NOT IN (SELECT transaction_id FROM supplier_entries WHERE transaction_id IS NOT NULL)
+    ORDER BY created_at DESC LIMIT 100`).all(s.name);
+  const history = [...entries, ...bought].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+  return { ...s, history };
+}
+
+/** Record an order sent, a bill on credit, or a payment to a supplier. */
+export function addSupplierEntry(db, supplierId, input, today = istDate()) {
+  if (!input.request_id || String(input.request_id).length < 8) throw new LedgerError('request_id_required', 'request_id is required', 'request_id');
+  const dup = db.prepare('SELECT * FROM supplier_entries WHERE request_id = ?').get(input.request_id);
+  if (dup) return { entry: dup, duplicate: true, supplier: getSupplier(db, supplierId) };
+  const s = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(supplierId);
+  if (!s) throw new LedgerError('unknown_supplier', 'Supplier not found', 'supplier_id');
+  const kind = input.kind;
+  if (!['order', 'bill', 'paid'].includes(kind)) throw new LedgerError('invalid_kind', 'Unknown supplier entry', 'kind');
+  let amount_paise = null;
+  const text = input.text ? String(input.text).slice(0, 2000) : null;
+  if (kind === 'order') {
+    if (!text) throw new LedgerError('empty_order', 'The order list is empty', 'text');
+  } else {
+    amount_paise = toPaise(input);
+    if (!Number.isInteger(amount_paise) || amount_paise <= 0) throw new LedgerError('invalid_amount', 'Amount must be more than ₹0', 'amount');
+    if (amount_paise > MAX_PAISE) throw new LedgerError('amount_too_large', 'Amount is above ₹1 crore — please check', 'amount');
+  }
+  // the cash row and the supplier entry land together or not at all
+  return tx(db, () => {
+  let transaction_id = null;
+  if (kind === 'paid') {
+    // the cash leaves the shop: count it with the rest of the stock spending
+    const r = createTransaction(db, {
+      request_id: `${input.request_id}-pay`, type: 'stock_purchase', amount_paise, supplier: s.name,
+      payment_mode: input.payment_mode, note: 'Paid to supplier', source: 'manual',
+    }, { today });
+    transaction_id = r.transaction.id;
+  }
+  const id = newId('spe');
+  db.prepare(`INSERT INTO supplier_entries (id,request_id,supplier_id,kind,amount_paise,text,transaction_id,business_date,created_at)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run(id, input.request_id, s.id, kind, amount_paise, text, transaction_id, today, nowIso());
+  return { entry: db.prepare('SELECT * FROM supplier_entries WHERE id = ?').get(id), supplier: getSupplier(db, s.id) };
+  });
+}
+
+/** Take back a supplier entry; a payment also reverses its cash row. */
+export function removeSupplierEntry(db, supplierId, entryId, { request_id } = {}) {
+  const e = db.prepare('SELECT * FROM supplier_entries WHERE id = ? AND supplier_id = ?').get(entryId, supplierId);
+  if (!e) throw new LedgerError('not_found', 'Entry not found');
+  return tx(db, () => {
+    if (e.transaction_id) {
+      const t = db.prepare('SELECT reversed_by_id FROM transactions WHERE id = ?').get(e.transaction_id);
+      if (t && !t.reversed_by_id) reverseTransaction(db, e.transaction_id, { request_id: request_id || newId('rq'), reason: 'Supplier payment removed' });
+    }
+    db.prepare('DELETE FROM supplier_entries WHERE id = ?').run(e.id);
+    return getSupplier(db, supplierId);
+  });
+}
+
+/** Edit a supplier's name and number. */
+export function updateSupplier(db, id, { name, phone }) {
+  const s = db.prepare('SELECT * FROM suppliers WHERE id = ?').get(id);
+  if (!s) throw new LedgerError('unknown_supplier', 'Supplier not found', 'supplier_id');
+  const clean = String(name ?? s.name).trim().replace(/\s+/g, ' ');
+  if (clean.length < 2 || clean.length > 60) throw new LedgerError('invalid_name', 'Supplier name must be 2–60 characters', 'name');
+  if (db.prepare('SELECT 1 FROM suppliers WHERE lower(name) = lower(?) AND id != ?').get(clean, id)) {
+    throw new LedgerError('duplicate_name', 'Another supplier already has this name', 'name');
+  }
+  const p = phone === undefined ? s.phone : phone ? cleanPhone(phone) : '';
+  return tx(db, () => {
+    db.prepare('UPDATE suppliers SET name=?, phone=? WHERE id=?').run(titleCase(clean), p, id);
+    // purchases are linked by name, so carry them over to keep this supplier's history whole
+    db.prepare('UPDATE transactions SET supplier=? WHERE type = ? AND lower(supplier) = lower(?)').run(titleCase(clean), 'stock_purchase', s.name);
+    return getSupplier(db, id);
+  });
+}
+
+/** Remove a supplier and its order/bill notes. Cash already paid stays in the books. */
+export function deleteSupplier(db, id) {
+  const s = db.prepare(`SELECT s.id, ${OWED} AS owed_paise FROM suppliers s WHERE id = ?`).get(id);
+  if (s && s.owed_paise !== 0) throw new LedgerError('balance_open', 'Settle the balance before removing', 'supplier_id');
+  return tx(db, () => {
+    db.prepare('DELETE FROM supplier_entries WHERE supplier_id = ?').run(id);
+    if (!db.prepare('DELETE FROM suppliers WHERE id = ?').run(id).changes) throw new LedgerError('unknown_supplier', 'Supplier not found', 'supplier_id');
+    return { ok: true };
+  });
+}
+
+/** Add a supplier, or update the number of one with the same name. */
+export function saveSupplier(db, { name, phone }) {
+  const clean = String(name || '').trim().replace(/\s+/g, ' ');
+  if (clean.length < 2 || clean.length > 60) throw new LedgerError('invalid_name', 'Supplier name must be 2–60 characters', 'name');
+  const p = phone ? cleanPhone(phone) : '';
+  const ex = db.prepare('SELECT id FROM suppliers WHERE lower(name)=lower(?)').get(clean);
+  if (ex) { if (p) db.prepare('UPDATE suppliers SET phone=? WHERE id=?').run(p, ex.id); }
+  else db.prepare('INSERT INTO suppliers (id,name,phone,created_at) VALUES (?,?,?,?)').run(newId('sup'), titleCase(clean), p, nowIso());
+  return db.prepare('SELECT * FROM suppliers WHERE lower(name)=lower(?)').get(clean);
 }
 
 function titleCase(s) {
@@ -99,7 +300,18 @@ export function customerHistory(db, customerId) {
 
 export function listProducts(db) {
   const prices = learnedPrices(db);
-  return db.prepare('SELECT * FROM products ORDER BY name').all().map((p) => ({ ...hydrateProduct(p), price: prices.get(p.id) ?? null }));
+  const unknown = uncountedIds(db);
+  return db.prepare('SELECT * FROM products ORDER BY name').all().map((p) => ({ ...hydrateProduct(p), price: prices.get(p.id) ?? null, uncounted: unknown.has(p.id) }));
+}
+
+// Stock whose number cannot be trusted until it is counted: an item at zero that never came in
+// or was counted, or one that sold more than was on the shelf (stock stops at zero, so the
+// "0 bacha" is a guess) with no count since.
+function uncountedIds(db) {
+  return new Set(db.prepare(`SELECT p.id FROM products p WHERE
+      (p.quantity = 0 AND NOT EXISTS (SELECT 1 FROM inventory_events e WHERE e.product_id = p.id AND e.kind IN ('set','add')))
+      OR EXISTS (SELECT 1 FROM inventory_events r WHERE r.product_id = p.id AND r.kind = 'remove' AND r.previous_qty < r.quantity
+        AND NOT EXISTS (SELECT 1 FROM inventory_events s WHERE s.product_id = p.id AND s.kind = 'set' AND s.created_at >= r.created_at))`).all().map((r) => r.id));
 }
 
 // Price per unit, from the recent sales that name the item with a quantity and an amount
@@ -112,13 +324,15 @@ export function learnedPrices(db) {
       SELECT t.product_id, CAST(t.amount_paise AS REAL) / COALESCE(t.quantity, 1) AS unit_paise, t.created_at
         FROM transactions t JOIN products p ON p.id = t.product_id
        WHERE t.type IN ('cash_sale','credit_sale') AND t.reversed_by_id IS NULL
-         AND (t.quantity > 0 OR (t.quantity IS NULL AND p.unit IN ${PER_PIECE}))
+         AND (t.quantity > 0 OR (t.quantity IS NULL AND p.unit IN ${PER_PIECE} AND t.amount_paise > 100))
          AND NOT EXISTS (SELECT 1 FROM transaction_items i WHERE i.transaction_id = t.id)
       UNION ALL
       SELECT i.product_id, COALESCE(i.rate_paise, CAST(i.amount_paise AS REAL) / COALESCE(i.quantity, 1)), t.created_at
         FROM transaction_items i JOIN transactions t ON t.id = i.transaction_id JOIN products p ON p.id = i.product_id
        WHERE t.type IN ('cash_sale','credit_sale') AND t.reversed_by_id IS NULL
-         AND (i.rate_paise IS NOT NULL OR (i.amount_paise IS NOT NULL AND (i.quantity > 0 OR (i.quantity IS NULL AND p.unit IN ${PER_PIECE}))))
+         -- with no count, "Maggi 14" is one piece at ₹14, but "1 sabun" saved as ₹1 is a count read
+         -- as money: ₹1 with no count teaches nothing
+         AND (i.rate_paise IS NOT NULL OR (i.amount_paise IS NOT NULL AND (i.quantity > 0 OR (i.quantity IS NULL AND p.unit IN ${PER_PIECE} AND i.amount_paise > 100))))
     ) ORDER BY created_at DESC`).all();
   // the middle of the last five, so one misheard sale ("1 sabun" read as ₹1) does not set the price
   const recent = new Map();
@@ -242,7 +456,8 @@ export function validateEntry(db, input, today = istDate()) {
   let customer_id = input.customer_id || null;
   if (NEEDS_CUSTOMER.has(type)) {
     if (!customer_id && !input.new_customer_name) throw new LedgerError('customer_required', 'Which customer?', 'customer_id');
-    if (customer_id && !db.prepare('SELECT 1 FROM customers WHERE id=?').get(customer_id)) {
+    // a removed customer is off the khata: money put on them would never be seen again
+    if (customer_id && !db.prepare('SELECT 1 FROM customers WHERE id=? AND removed_at IS NULL').get(customer_id)) {
       throw new LedgerError('unknown_customer', 'Customer not found', 'customer_id');
     }
   } else if (type !== 'cash_sale') {
@@ -373,14 +588,15 @@ export function createTransaction(db, input, { today } = {}) {
   return tx(db, () => {
     let customer_id = v.customer_id;
     if (!customer_id && v.new_customer_name && (NEEDS_CUSTOMER.has(v.type) || v.type === 'cash_sale')) {
-      customer_id = createCustomer(db, { name: v.new_customer_name }).id;
+      customer_id = customerFor(db, v.new_customer_name);
     }
     const id = newId('txn');
     insertEntry(db, id, input.request_id, v, customer_id, { bill_no: nextBillNo(db) });
-    const stocks = applyStock(db, v, id);
+    const { stocks, skipped } = applyStock(db, v, id);
     return {
       transaction: getTransaction(db, id), duplicate: false, ...balanceFor(db, customer_id),
       ...(stocks.length ? { stock: stocks[0], stocks } : {}),
+      ...(skipped.length ? { stock_skipped: skipped } : {}),
     };
   });
 }
@@ -401,19 +617,19 @@ function stockQty(product, quantity, unit) {
  * ("2 kg cheeni 90 ka") takes it out. Returns the product after the change, if any.
  */
 function applyStock(db, v, txnId) {
-  const out = [];
+  const out = []; const skipped = [];
   const lines = v.items?.length ? v.items : v.product_id ? [{ product_id: v.product_id, quantity: v.quantity, unit: v.unit }] : [];
   for (const l of lines) {
     if (!l.product_id || !l.quantity) continue;
     const p = db.prepare('SELECT * FROM products WHERE id=?').get(l.product_id);
     const q = p && stockQty(p, l.quantity, l.unit);
-    if (!q) continue;
+    if (!q) { if (p) skipped.push({ product_id: p.id, name: p.name, unit: l.unit || p.unit, stock_unit: p.unit }); continue; }
     if (v.type === 'stock_purchase') adjustStockInner(db, p.id, 'add', q, txnId);
     else if (v.type === 'cash_sale' || v.type === 'credit_sale') adjustStockInner(db, p.id, 'remove', q, txnId);
     else continue;
     out.push(hydrateProduct(db.prepare('SELECT * FROM products WHERE id=?').get(p.id)));
   }
-  return out;
+  return { stocks: out, skipped };
 }
 
 /** Undo whatever an entry did to stock, using the recorded events (a sale can't put back more than it took). */
@@ -498,7 +714,7 @@ export function correctTransaction(db, id, changes, { request_id, reason } = {})
     reverseInner(db, orig, `${request_id}:rev`, reason || 'Correction');
     const nid = newId('txn');
     let customer_id = v.customer_id;
-    if (!customer_id && v.new_customer_name) customer_id = createCustomer(db, { name: v.new_customer_name }).id;
+    if (!customer_id && v.new_customer_name) customer_id = customerFor(db, v.new_customer_name);
     insertEntry(db, nid, request_id, v, customer_id, { correction_of_id: orig.id, reason: reason || null, bill_no: orig.bill_no ?? nextBillNo(db) });
     applyStock(db, v, nid);
     return { transaction: getTransaction(db, nid), original: getTransaction(db, orig.id), duplicate: false, ...balanceFor(db, customer_id) };
@@ -530,7 +746,30 @@ export function listTransactions(db, { limit = 100, date, from, to, customer_id,
     LEFT JOIN customers c ON c.id = t.customer_id LEFT JOIN products p ON p.id = t.product_id
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     ORDER BY t.business_date DESC, t.created_at DESC LIMIT ?`;
-  return withItems(db, db.prepare(sql).all(...args, Math.min(Number(limit) || 100, 20000)));
+  return withItems(db, db.prepare(sql).all(...args, Math.max(1, Math.min(Number(limit) || 100, 20000))));
+}
+
+// ---------------------------------------------------------------- day close
+
+/** Save the cash count that closes a day. Closing again the same day replaces it. */
+export function saveDayClose(db, { business_date, opening_paise, expected_paise, counted_paise, upi_paise }, today = istDate()) {
+  const d = business_date || today;
+  if (!isYmd(d) || d > today) throw new LedgerError('invalid_date', 'Date looks wrong', 'business_date');
+  const n = (v) => (v == null ? null : Number.isInteger(v) && Math.abs(v) <= MAX_PAISE ? v : NaN);
+  const row = { opening: n(opening_paise), expected: n(expected_paise), counted: n(counted_paise), upi: n(upi_paise) };
+  if (Object.values(row).some(Number.isNaN) || row.expected == null || row.counted == null) {
+    throw new LedgerError('invalid_amount', 'Cash count looks wrong', 'counted_paise');
+  }
+  db.prepare(`INSERT INTO day_closes (business_date, opening_paise, expected_paise, counted_paise, upi_paise, created_at)
+    VALUES (?,?,?,?,?,?) ON CONFLICT(business_date) DO UPDATE SET opening_paise=excluded.opening_paise,
+    expected_paise=excluded.expected_paise, counted_paise=excluded.counted_paise, upi_paise=excluded.upi_paise, created_at=excluded.created_at`)
+    .run(d, row.opening, row.expected, row.counted, row.upi, nowIso());
+  return db.prepare('SELECT * FROM day_closes WHERE business_date = ?').get(d);
+}
+
+/** The most recent day closes, newest first. */
+export function listDayCloses(db, limit = 120) {
+  return db.prepare('SELECT * FROM day_closes ORDER BY business_date DESC LIMIT ?').all(limit);
 }
 
 // ---------------------------------------------------------------- reports
@@ -580,9 +819,11 @@ export function salesByMode(db, from, to) {
 }
 
 export function totalOutstanding(db) {
-  const r = db.prepare(`SELECT
-      COALESCE(SUM(CASE WHEN type='credit_sale' THEN amount_paise WHEN type='collection' THEN -amount_paise END),0) AS o
-    FROM transactions WHERE type IN ('credit_sale','collection') AND reversed_by_id IS NULL`).get();
+  // per customer first: one customer's advance must not lower what the others owe
+  const r = db.prepare(`SELECT COALESCE(SUM(b),0) AS o FROM (
+      SELECT SUM(CASE WHEN type='credit_sale' THEN amount_paise WHEN type='collection' THEN -amount_paise END) AS b
+      FROM transactions WHERE type IN ('credit_sale','collection') AND reversed_by_id IS NULL GROUP BY customer_id
+    ) WHERE b > 0`).get();
   return r.o;
 }
 

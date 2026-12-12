@@ -237,3 +237,154 @@ test('correction keeps the bill number and lines; a new total drops the old pric
   assert.equal(c.transaction.supplier, 'Agarwal Traders');
   assert.equal(L.listProducts(db)[0].quantity, 30, 'stock taken back and added again');
 });
+
+test('₹1 with no count ("1 sabun" misheard) does not teach a price; a counted sale does', () => {
+  const { db } = fresh();
+  const sabun = L.createProduct(db, { name: 'Sabun', unit: 'piece', quantity: 20 });
+  add(db, { type: 'cash_sale', payment_mode: 'cash', amount: 1, items: [{ product_id: sabun.id, amount: 1 }] });
+  add(db, { type: 'cash_sale', payment_mode: 'cash', amount: 1, product_id: sabun.id });
+  assert.equal(L.listProducts(db).find((p) => p.id === sabun.id).price, null, '"1 sabun" saved as ₹1 must not set the price');
+  add(db, { type: 'cash_sale', payment_mode: 'cash', amount: 90, items: [{ product_id: sabun.id, quantity: 3, amount: 90 }] });
+  assert.equal(L.listProducts(db).find((p) => p.id === sabun.id).price, 30);
+});
+
+test('stock nobody counted is marked, and a count clears it', () => {
+  const { db } = fresh();
+  const n = L.createProduct(db, { name: 'Jeera', unit: 'kg' });
+  const p = L.createProduct(db, { name: 'Cheeni', unit: 'kg', quantity: 1 });
+  const un = () => new Set(L.listProducts(db).filter((x) => x.uncounted).map((x) => x.name));
+  assert.deepEqual(un(), new Set(['Jeera']), 'a new item at zero is not counted; a stocked one is');
+  add(db, { type: 'cash_sale', amount: 90, product_id: p.id, quantity: 2 });
+  assert.ok(un().has('Cheeni'), 'sold more than the shelf had: the zero is a guess');
+  L.adjustStock(db, { product_id: p.id, kind: 'set', quantity: 10 });
+  assert.ok(!un().has('Cheeni'), 'a count makes it right again');
+});
+
+test('WhatsApp numbers: suppliers and customers keep a clean 91 number, bad ones are refused', () => {
+  const { db } = fresh();
+  assert.equal(L.cleanPhone('098765 43210'), '919876543210');
+  assert.equal(L.cleanPhone('+91 98765-43210'), '919876543210');
+  assert.throws(() => L.cleanPhone('12345'), /10-digit/);
+  const s = L.saveSupplier(db, { name: 'sharma traders', phone: '9876543210' });
+  assert.equal(s.name, 'Sharma Traders');
+  L.saveSupplier(db, { name: 'Sharma Traders', phone: '9123456789' });
+  assert.equal(L.listSuppliers(db).length, 1, 'same name updates the number');
+  assert.equal(L.listSuppliers(db)[0].phone, '919123456789');
+  const c = L.createCustomer(db, { name: 'Raghav' });
+  assert.equal(L.setCustomerPhone(db, c.id, '9988776655').phone, '919988776655');
+  assert.throws(() => L.createCustomer(db, { name: 'Mahesh', phone: 'abc' }), /10-digit/);
+});
+
+test('supplier ledger: bills raise what is owed, payments lower it and count as stock spending', () => {
+  const { db } = fresh();
+  const s = L.saveSupplier(db, { name: 'Sharma Traders', phone: '9876543210' });
+  L.addSupplierEntry(db, s.id, { request_id: 'rq-order-1', kind: 'order', text: '• Atta: 10 kg' });
+  L.addSupplierEntry(db, s.id, { request_id: 'rq-bill-01', kind: 'bill', amount: 3000 });
+  const paid = L.addSupplierEntry(db, s.id, { request_id: 'rq-paid-01', kind: 'paid', amount: 1200 });
+  L.addSupplierEntry(db, s.id, { request_id: 'rq-paid-01', kind: 'paid', amount: 1200 }); // retry: no double payment
+  const today = L.listSuppliers(db)[0];
+  assert.equal(today.owed_paise, 180000);
+  assert.ok(today.last_order);
+  const day = paid.entry.business_date;
+  assert.equal(L.summary(db, day).stock_purchases, 120000, 'payment is cash out');
+  // cash bought on the spot under the same name shows in history but does not change what is owed
+  L.createTransaction(db, { request_id: 'rq-cash-buy', type: 'stock_purchase', amount: 500, supplier: 'sharma traders' });
+  const full = L.getSupplier(db, s.id);
+  assert.deepEqual(full.history.map((h) => h.kind).sort(), ['bill', 'bought', 'order', 'paid']);
+  assert.equal(full.owed_paise, 180000);
+  // taking the payment back reverses its cash row too
+  L.removeSupplierEntry(db, s.id, paid.entry.id, { request_id: 'rq-undo-pay' });
+  assert.equal(L.getSupplier(db, s.id).owed_paise, 300000);
+  assert.equal(L.summary(db, day).stock_purchases, 50000);
+  assert.throws(() => L.addSupplierEntry(db, s.id, { request_id: 'rq-bad-0001', kind: 'bill', amount: 0 }), /more than/);
+  assert.throws(() => L.addSupplierEntry(db, s.id, { request_id: 'rq-bad-0002', kind: 'order', text: '' }), /empty/);
+  assert.throws(() => L.deleteSupplier(db, s.id), /Settle/, 'cannot remove while money is owed');
+  L.addSupplierEntry(db, s.id, { request_id: 'rq-settle-01', kind: 'paid', amount: 3000, payment_mode: 'cash' });
+  L.deleteSupplier(db, s.id);
+  assert.equal(L.listSuppliers(db).length, 0);
+});
+
+test('a settled customer can be removed; their entries stay, they leave the khata', () => {
+  const { db } = fresh();
+  const c = L.createCustomer(db, { name: 'Sohan' });
+  L.createTransaction(db, { request_id: 'rq-sohan-udh', type: 'credit_sale', amount: 100, customer_id: c.id });
+  assert.throws(() => L.removeCustomer(db, c.id), /Settle/);
+  L.createTransaction(db, { request_id: 'rq-sohan-col', type: 'collection', amount: 100, customer_id: c.id, payment_mode: 'cash' });
+  L.removeCustomer(db, c.id);
+  assert.ok(!L.listCustomers(db).some((x) => x.id === c.id));
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM transactions WHERE customer_id=?').get(c.id).n, 2);
+});
+
+test('editing: a renamed customer keeps the old name as an alias; a renamed supplier keeps its purchases', () => {
+  const { db } = fresh();
+  const c = L.createCustomer(db, { name: 'Raghav' });
+  const e = L.updateCustomer(db, c.id, { name: 'raghav kumar', note: 'kirana ke saamne', phone: '9876543210' });
+  assert.equal(e.name, 'Raghav Kumar');
+  assert.deepEqual(e.aliases, ['Raghav']);
+  assert.equal(e.phone, '919876543210');
+  assert.equal(L.updateCustomer(db, c.id, { phone: null }).phone, null, 'number can be cleared');
+  assert.throws(() => L.updateCustomer(db, c.id, { name: 'R' }), /2–60/);
+  const s = L.saveSupplier(db, { name: 'Sharma', phone: '9876543210' });
+  L.saveSupplier(db, { name: 'Gupta', phone: '9876543211' });
+  L.createTransaction(db, { request_id: 'rq-buy-sharma', type: 'stock_purchase', amount: 400, supplier: 'Sharma' });
+  const r = L.updateSupplier(db, s.id, { name: 'Sharma Traders', phone: '9123456789' });
+  assert.equal(r.name, 'Sharma Traders');
+  assert.equal(r.phone, '919123456789');
+  assert.equal(r.history.filter((h) => h.kind === 'bought').length, 1, 'purchase follows the new name');
+  assert.throws(() => L.updateSupplier(db, s.id, { name: 'gupta' }), /already/);
+});
+
+test('a removed customer takes no new entries, and a failed supplier payment leaves no cash row', () => {
+  const db = openDb(':memory:', { seed: false });
+  const c = L.createCustomer(db, { name: 'Gone Guy' });
+  L.removeCustomer(db, c.id);
+  assert.throws(() => L.createTransaction(db, { request_id: 'rq-gone-0001', type: 'credit_sale', amount: 100, customer_id: c.id }), /not found/);
+  const s = L.saveSupplier(db, { name: 'Tx Test', phone: '9000000011' });
+  const before = db.prepare('SELECT COUNT(*) AS n FROM transactions').get().n;
+  db.exec('CREATE TRIGGER boom BEFORE INSERT ON supplier_entries BEGIN SELECT RAISE(ABORT, \'boom\'); END');
+  assert.throws(() => L.addSupplierEntry(db, s.id, { request_id: 'rq-txfail-01', kind: 'paid', amount: 500, payment_mode: 'cash' }), /boom/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM transactions').get().n, before);
+});
+
+test('money to collect ignores advances, and the udhaar clock restarts on a payment', () => {
+  const db = openDb(':memory:', { seed: false });
+  const a = L.createCustomer(db, { name: 'Asha' }).id;
+  const b = L.createCustomer(db, { name: 'Bina' }).id;
+  const today = '2026-12-12';
+  const add = (id, date, input) => L.createTransaction(db, { request_id: `txn-own-${id}`, business_date: date, ...input }, { today });
+  add(1, '2026-12-01', { type: 'credit_sale', amount: 500, customer_id: a });
+  add(2, '2026-12-05', { type: 'credit_sale', amount: 200, customer_id: a });
+  add(3, '2026-12-02', { type: 'credit_sale', amount: 100, customer_id: b });
+  add(4, '2026-12-03', { type: 'collection', amount: 300, customer_id: b, payment_mode: 'cash' });
+  assert.equal(L.totalOutstanding(db), 70000); // Bina's ₹200 advance does not lower Asha's ₹700
+  const list = L.listCustomers(db);
+  assert.equal(list.find((c) => c.id === a).owed_since, '2026-12-01'); // never paid: since the first udhaar
+  assert.equal(list.find((c) => c.id === b).owed_since, null);
+  add(5, '2026-12-08', { type: 'collection', amount: 100, customer_id: a, payment_mode: 'upi' });
+  assert.equal(L.listCustomers(db).find((c) => c.id === a).owed_since, '2026-12-01'); // a part payment clears the oldest udhaar first
+  add(6, '2026-12-09', { type: 'collection', amount: 450, customer_id: a, payment_mode: 'cash' });
+  assert.equal(L.listCustomers(db).find((c) => c.id === a).owed_since, '2026-12-05'); // 1 Dec paid off: the 5 Dec udhaar is now oldest
+  add(7, '2026-12-10', { type: 'credit_sale', amount: 150, customer_id: b });
+  assert.equal(L.listCustomers(db).find((c) => c.id === b).owed_since, null); // the advance covers it
+});
+
+test('fix-12: one khata per name, amount types, skipped stock, day close, supplier without phone', () => {
+  const db = openDb(':memory:', { seed: false });
+  const today = '2026-12-12';
+  const r1 = L.createTransaction(db, { request_id: 'fix12-aaaa-1', type: 'credit_sale', amount: 100, new_customer_name: 'Ramesh Kumar' }, { today });
+  const r2 = L.createTransaction(db, { request_id: 'fix12-aaaa-2', type: 'credit_sale', amount: 50, new_customer_name: 'ramesh  kumar' }, { today });
+  assert.equal(r1.transaction.customer_id, r2.transaction.customer_id);
+  assert.equal(L.getCustomer(db, r1.transaction.customer_id).balance_paise, 15000);
+  assert.throws(() => L.createCustomer(db, { name: 'RAMESH KUMAR' }), /already on the khata/);
+  assert.throws(() => L.createTransaction(db, { request_id: 'fix12-aaaa-3', type: 'cash_sale', amount: [5] }, { today }), /more than/);
+  assert.equal(L.createTransaction(db, { request_id: 'fix12-aaaa-4', type: 'cash_sale', amount: '5' }, { today }).transaction.amount_paise, 500);
+  const p = L.createProduct(db, { name: 'Cheeni', unit: 'kg', quantity: 5 });
+  const s = L.createTransaction(db, { request_id: 'fix12-aaaa-5', type: 'cash_sale', amount: 50, product_id: p.id, quantity: 2, unit: 'packet' }, { today });
+  assert.equal(s.stock_skipped[0].name, 'Cheeni');
+  assert.equal(L.listTransactions(db, { limit: -5 }).length, 1);
+  L.saveDayClose(db, { business_date: '2026-12-11', expected_paise: 412100, counted_paise: 410000, opening_paise: 200000 }, today);
+  L.saveDayClose(db, { business_date: '2026-12-11', expected_paise: 412100, counted_paise: 412100 }, today);
+  assert.deepEqual(L.listDayCloses(db).map((c) => [c.business_date, c.counted_paise]), [['2026-12-11', 412100]]);
+  assert.throws(() => L.saveDayClose(db, { business_date: '2026-12-13', expected_paise: 1, counted_paise: 1 }, today), /Date/);
+  assert.equal(L.saveSupplier(db, { name: 'Amul Dairy' }).phone, '');
+});

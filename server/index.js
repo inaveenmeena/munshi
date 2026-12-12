@@ -8,14 +8,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
-import { openDb, seedSample } from './db.js';
+import { openDb } from './db.js';
+import { clearBook, fillDemo, hasDemo } from './demoData.js';
 import * as L from './ledger.js';
 import { understand } from './understand.js';
 import { answerQuery } from './answers.js';
 import { transcribe, speakStream, sarvamConfigured, shopKeyterms, SpeechError } from './speech.js';
 import { llmConfigured } from './brain.js';
 import { attachSpeechStream } from './stream.js';
-import { istDate, addDays } from './time.js';
+import { istDate, addDays, isYmd } from './time.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../dist'); // built by `npm run build` (vite)
@@ -23,9 +24,12 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const ALLOW_RESET = process.env.MUNSHI_ALLOW_RESET !== 'false';
 
-export const db = openDb(process.env.MUNSHI_DB_PATH || path.resolve(here, '../data/munshi.db'), {
-  seed: process.env.MUNSHI_SEED_SAMPLE !== 'false',
-});
+const DB_FILE = process.env.MUNSHI_DB_PATH || path.resolve(here, '../data/munshi.db');
+const freshBook = !fs.existsSync(DB_FILE);
+export const db = openDb(DB_FILE, { seed: false });
+// A brand-new book opens on the full demo shop (six weeks, today up to now), so a fresh
+// public link is ready to present. A book that already exists is never touched.
+if (freshBook && process.env.MUNSHI_SEED_SAMPLE !== 'false') fillDemo(db);
 
 // ------------------------------------------------------------------ helpers
 
@@ -89,6 +93,7 @@ function snapshot(date = istDate()) {
     expense_categories: L.expensesByCategory(db, weekFrom, date),
     low_stock: L.lowStock(db),
     debtors: L.debtors(db).slice(0, 8),
+    closes: L.listDayCloses(db),
   };
 }
 
@@ -120,10 +125,16 @@ route('GET', '/api/config', ({ req }) => ({
     message: llmConfigured() ? 'Claude Haiku reads questions and unclear entries; rules check it' : 'ANTHROPIC_API_KEY not set — rules-based understanding only',
   },
   allow_reset: ALLOW_RESET,
+  demo: hasDemo(db),
   business_date: istDate(),
 }));
 
-route('GET', '/api/snapshot', ({ url }) => snapshot(url.searchParams.get('date') || istDate()));
+route('GET', '/api/snapshot', ({ url }) => {
+  const d = url.searchParams.get('date') || istDate();
+  if (!isYmd(d)) throw new HttpError(400, 'invalid_date', 'Date should look like 2026-12-31');
+  return snapshot(d);
+});
+route('POST', '/api/closes', async ({ req }) => [201, L.saveDayClose(db, await json(req))]);
 
 route('POST', '/api/understand', async ({ req }) => {
   const body = await json(req);
@@ -178,6 +189,22 @@ route('GET', '/api/customers/:id', ({ params }) => {
   return { ...c, history: L.customerHistory(db, params.id) };
 });
 
+route('POST', '/api/customers/:id/phone', async ({ req, params }) => L.setCustomerPhone(db, params.id, (await json(req)).phone));
+route('GET', '/api/suppliers', () => L.listSuppliers(db));
+route('POST', '/api/suppliers', async ({ req }) => [201, L.saveSupplier(db, await json(req))]);
+route('GET', '/api/suppliers/:id', ({ params }) => {
+  try { return L.getSupplier(db, params.id); } catch (e) {
+    if (e.code === 'unknown_supplier') throw new HttpError(404, 'not_found', 'Supplier not found');
+    throw e;
+  }
+});
+route('POST', '/api/suppliers/:id/edit', async ({ req, params }) => L.updateSupplier(db, params.id, await json(req)));
+route('POST', '/api/customers/:id/remove', ({ params }) => L.removeCustomer(db, params.id));
+route('POST', '/api/customers/:id/edit', async ({ req, params }) => L.updateCustomer(db, params.id, await json(req)));
+route('POST', '/api/suppliers/:id/remove', ({ params }) => L.deleteSupplier(db, params.id));
+route('POST', '/api/suppliers/:id/entries', async ({ req, params }) => [201, L.addSupplierEntry(db, params.id, await json(req))]);
+route('POST', '/api/suppliers/:id/entries/:eid/remove', async ({ req, params }) => L.removeSupplierEntry(db, params.id, params.eid, await json(req)));
+
 route('GET', '/api/products', () => L.listProducts(db));
 route('POST', '/api/products', async ({ req }) => [201, L.createProduct(db, await json(req))]);
 route('POST', '/api/stock', async ({ req }) => L.adjustStock(db, await json(req)));
@@ -194,12 +221,21 @@ route('POST', '/api/tts', async ({ req }) => {
   return speakStream(body.text, body.language || 'hi-IN');
 });
 
-route('POST', '/api/demo/reset', async ({ req }) => {
-  if (!ALLOW_RESET) throw new HttpError(403, 'disabled', 'Reset is disabled');
+// Settings > Demo data. On: the book is cleared and the demo shop filled in. Off: the book is cleared.
+// A copy of a book holding real (non-demo) entries is saved first, so switching never loses them.
+route('POST', '/api/demo', async ({ req }) => {
+  if (!ALLOW_RESET) throw new HttpError(403, 'disabled', 'Demo data is switched off on this server');
   const body = await json(req);
-  db.exec('DELETE FROM inventory_events; DELETE FROM transaction_items; UPDATE transactions SET reversed_by_id = NULL; DELETE FROM transactions; DELETE FROM products; DELETE FROM customers;');
-  if (body.sample !== false) seedSample(db);
-  return { ok: true, sample: body.sample !== false };
+  const file = DB_FILE;
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM transactions').get();
+  if (n > 0 && !hasDemo(db)) {
+    // shortcut: one copy per switch of a real book, never pruned; fine while switching is rare
+    const copy = `${file.replace(/\.db$/, '')}.before-demo-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}.db`;
+    db.exec(`VACUUM INTO '${copy.replaceAll("'", "''")}'`);
+  }
+  clearBook(db);
+  const filled = body.on ? fillDemo(db) : null;
+  return { ok: true, demo: !!body.on, filled };
 });
 
 // ------------------------------------------------------------------ server

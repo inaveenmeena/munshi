@@ -3,7 +3,16 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Mukta", "Noto Sans Tamil", system-ui, sans-serif;
+  /* Type scale: seven steps, and every screen uses only these. Display money goes through BigMoney. */
+  --text-micro: 0.75rem;    /* 12: chips, chart ticks */
+  --text-meta: 0.875rem;    /* 14: second lines, hints */
+  --text-body: 0.9375rem;   /* 15: buttons, body copy */
+  --text-row: 1rem;         /* 16: row titles, inputs */
+  --text-amount: 1.0625rem; /* 17: amounts in rows, emphasis */
+  --text-title: 1.375rem;   /* 22: person, sheet and panel titles */
+  --text-head: 2rem;        /* 32: tab titles */
+
+  --font-sans: "Inter Variable", "Noto Sans Devanagari Variable", "Noto Sans Tamil", system-ui, sans-serif;
 
   --color-ink: #0F1F17;        /* text, dark pills */
   --color-forest: #0F3B2B;     /* primary buttons, brand */
@@ -17,16 +26,24 @@
   --color-chip: #F6F7F3;
   --color-line: #F0F1EC;       /* row dividers */
   --color-line-2: #E1E4DC;
-  --color-sub: #5C6459;        /* secondary text */
-  --color-sub-2: #56604F;
-  --color-faint: #646C60;      /* 4.8:1 on paper, so hints stay readable */
+  /* two greys, two jobs: secondary text, and quieter hints (both pass 4.5:1 on paper and white) */
+  --color-sub: #5C6459;        /* secondary text: 5.5:1 on paper */
+  --color-faint: #687065;      /* hints, struck amounts: 4.6:1 on paper */
+  --color-line-3: #C9CDC2;     /* dashed outlines of empty slots */
+  --color-off: #D9DCD3;        /* disabled button fill */
 
   --color-cash: #17A86B;  --color-cash-ink: #0E6B43;  --color-cash-tint: #E2F5EB;  --color-cash-dot: #3DD68C;
   --color-upi: #6E62F0;   --color-upi-ink: #4B3FC9;   --color-upi-tint: #ECEAFE;   --color-upi-dot: #A69CFF;
-  --color-udh: #FF6A3D;   --color-udh-ink: #C2410C;   --color-udh-tint: #FFEBE2;   --color-udh-dot: #FF8A63;
+  /* Colour language: green = money in, purple = UPI, coral = udhaar (money owed) and nothing
+     else, amber = needs a look (a price, low stock, a question), red = failed. "Fine" has no colour. */
+  --color-udh: #FF6A3D;   --color-udh-ink: #B93C0B;   --color-udh-tint: #FFEBE2;   --color-udh-dot: #FF8A63;
+  --color-udh-mark: #E85A2C;   /* udhaar dots and rings on white: 3.5:1 */
   --color-udh-deep: #9A3412;
   --color-err: #A61B1B;   --color-err-tint: #FDECEC;   /* errors get their own red, not the udhaar orange */
-  --color-warn: #F5B83D;  --color-warn-ink: #8A5A00;
+  --color-warn: #F5B83D;  --color-warn-ink: #8A5A00;  --color-warn-tint: #FFF6E0;
+  --color-warn-mark: #B7791F;  /* amber icons and rings on white: 3.6:1 */
+  --color-warn-line: #F4D99A;  /* outline of an amber chip */
+  --color-lime-ink: #3F5A2A;   /* secondary text on lime surfaces: 7:1 */
 
   --shadow-card: 0 1px 2px rgba(15, 31, 23, .05);
   --shadow-tile: 0 1px 2px rgba(15, 31, 23, .05), 0 10px 24px -18px rgba(15, 31, 23, .25);
@@ -46,6 +63,14 @@
   --animate-spin-slow: spin 14s linear infinite;
 }
 
+/* Status lights shared by Maal (stock) and Khata (udhaar): ring/dot, pill background, pill text.
+   In :root, not @theme: they are only read through var() inline, and Tailwind drops unused theme vars. */
+:root {
+  --color-st-red: #F03E3E;    --color-st-red-tint: #FFE1E1;    --color-st-red-ink: #C21F1F;
+  --color-st-amber: #FFA41B;  --color-st-amber-tint: #FFEFC7;  --color-st-amber-ink: #8F5200;
+  --color-st-green: #22C55E;  --color-st-green-tint: #D8F8E4;  --color-st-green-ink: #0F7A3A;
+}
+
 @keyframes m-in { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
 @keyframes m-fade { from { opacity: 0 } to { opacity: 1 } }
 @keyframes m-wave { 0%, 100% { transform: scaleY(.3) } 50% { transform: scaleY(1) } }
@@ -54,16 +79,24 @@
 @keyframes m-draw { from { stroke-dashoffset: 40 } to { stroke-dashoffset: 0 } }
 @keyframes m-sheet { from { transform: translateY(105%) } to { transform: none } }
 @keyframes m-blink { 50% { opacity: .25 } }
+/* loading placeholders: a slow sheen across the shape of what is coming */
+@keyframes m-sheen { from { background-position: 150% 0 } to { background-position: -50% 0 } }
+.skel, .skel-dark { background-size: 200% 100%; animation: m-sheen 1.6s ease-in-out infinite; }
+.skel { background-image: linear-gradient(90deg, var(--color-line-2) 30%, #ECEEE8 50%, var(--color-line-2) 70%); }
+.skel-dark { background-image: linear-gradient(90deg, rgba(255,255,255,.08) 30%, rgba(255,255,255,.16) 50%, rgba(255,255,255,.08) 70%); }
 /* a bill line opening its own room, then its words settling in */
 @keyframes m-row { from { grid-template-rows: 0fr; opacity: 0 } to { grid-template-rows: 1fr; opacity: 1 } }
 @keyframes m-row-in { from { transform: translateY(6px); filter: blur(2px) } to { transform: none; filter: none } }
 .bill-row { display: grid; animation: m-row .32s cubic-bezier(.16, 1, .3, 1) both }
-.bill-row > * { min-height: 0; overflow: clip; overflow-clip-margin: 6px; animation: m-row-in .38s cubic-bezier(.16, 1, .3, 1) both }
+.bill-row > * { min-height: 0; overflow: clip; overflow-clip-margin: 6px; animation: m-print .55s cubic-bezier(.2, .8, .2, 1) both }
+/* a line prints: revealed top to bottom as it settles, like a till roll */
+@keyframes m-print { from { clip-path: inset(0 0 100% 0); transform: translateY(-6px) } to { clip-path: inset(0 0 0 0); transform: none } }
 /* the munim's ink: a price written for real gets one quick highlighter pass behind it */
 .bill-ink { position: relative; isolation: isolate }
 .bill-ink::before { content: ''; position: absolute; inset: -2px -5px; z-index: -1; border-radius: 7px; background: var(--color-lime);
   transform-origin: left center; animation: m-ink .9s cubic-bezier(.16, 1, .3, 1) both }
 @keyframes m-ink { 0% { transform: scaleX(0); opacity: 1 } 35% { transform: scaleX(1); opacity: 1 } 100% { transform: scaleX(1); opacity: 0 } }
+@property --glow-y { syntax: '<percentage>'; inherits: false; initial-value: 32%; }
 @keyframes m-morph {
   0%, 100% { border-radius: 42% 58% 63% 37% / 45% 40% 60% 55% }
   33% { border-radius: 60% 40% 38% 62% / 55% 62% 38% 45% }
@@ -74,15 +107,45 @@
 @layer base {
   html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-  html[lang="ta"] body { font-family: "Noto Sans Tamil", "Mukta", system-ui, sans-serif; }
+  html[lang="ta"] body { font-family: "Noto Sans Tamil", "Inter Variable", system-ui, sans-serif; }
   button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { cursor: default; }
   input, select, textarea { font: inherit; color: inherit; }
-  :focus-visible { outline: 3px solid var(--color-cash); outline-offset: 2px; }
+  /* the parts the browser draws carry the palette too: focus, selection, caret, form controls */
+  :focus-visible { outline: 3px solid var(--color-forest); outline-offset: 2px; }
+  .night :focus-visible { outline-color: var(--color-lime); }
+  ::selection { background: var(--color-lime); color: var(--color-ink); }
+  :root { caret-color: var(--color-forest); accent-color: var(--color-forest); }
+  .night { caret-color: var(--color-lime); }
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
   .num { font-variant-numeric: tabular-nums; }
+  /* Inter: open digits and a clearer 1/l/I, the way finance apps set it */
+  body { font-feature-settings: "cv05", "cv08", "ss03"; }
 }
+
+/* The bill card: white, quiet hairlines, the total up top. Calm like a banking app. */
+/* Top cards on Khata and Maal: a strong glow of the tab's money colour from the top right, fading to
+   near-white, so dark text reads and the status colours inside carry the meaning */
+.card-khata, .card-maal { color: var(--color-ink); box-shadow: var(--shadow-tile); }
+.card-khata { background: radial-gradient(110% 85% at 100% 0%, #FFB59A 0%, rgba(255, 214, 196, .85) 42%, #FFF4EE 85%); }
+.card-maal { background: radial-gradient(110% 85% at 100% 0%, #FFD36E 0%, rgba(255, 233, 176, .85) 42%, #FFF9EA 85%); }
+.bill-card { background: #fff; border-radius: 28px; box-shadow: var(--shadow-card); animation: m-rise .6s .12s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes m-rise { from { opacity: 0; transform: translateY(48px) scale(.97) } to { opacity: 1; transform: none } }
+/* the footer (pay + save) slides up when recording stops */
+/* a line changed by voice glows lime for a moment, so the edit is seen to land */
+.fixed-in { animation: m-fixed 1.4s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes m-fixed { from { background: rgba(197, 242, 122, .55) } to { background: transparent } }
+.foot-in { animation: m-foot .45s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes m-foot { from { opacity: 0; transform: translateY(28px) } to { opacity: 1; transform: none } }
+/* Voice sale: the head (orb, words, total) settles in once the bill opens; the newest line
+   lines print in from the top like a till roll. */
+.dock-in { animation: m-dock .5s cubic-bezier(.2, .9, .25, 1) both; }
+/* the strip comes up out of where the big sentence was */
+@keyframes m-dock { from { transform: translateY(90px) scale(1.06); opacity: 0 } to { transform: none; opacity: 1 } }
+/* a line's editor drops open under its row */
+.editor-in { animation: m-drop .28s cubic-bezier(.16, 1, .3, 1) both; transform-origin: top center; }
+@keyframes m-drop { from { opacity: 0; transform: translateY(-6px) scaleY(.97) } to { opacity: 1; transform: none } }
 
 /* browsers' default placeholder grey fails contrast on the paper fields */
 ::placeholder { color: var(--color-sub); opacity: 1; }
@@ -103,8 +166,10 @@
   }
   .hero-dots { position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.2px); background-size: 14px 14px; }
   .night {
+    --glow-y: 32%;
     color: #fff;
-    background: radial-gradient(90% 60% at 50% 32%, rgba(197, 242, 122, .22), rgba(197, 242, 122, 0) 70%), linear-gradient(180deg, var(--color-forest), #08241A);
+    background: radial-gradient(90% 60% at 50% var(--glow-y), rgba(197, 242, 122, .22), rgba(197, 242, 122, 0) 70%), linear-gradient(180deg, var(--color-forest), #08241A);
+    transition: --glow-y .7s cubic-bezier(.16, 1, .3, 1);
   }
   .peach {
     background: radial-gradient(100% 90% at 100% 0%, rgba(255, 138, 99, .35), rgba(255, 138, 99, 0) 55%), linear-gradient(150deg, #FFF1EA, #FFE3D6);

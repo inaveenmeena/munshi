@@ -39,14 +39,15 @@ test('app starts with no API keys and says so', async () => {
 });
 
 test('voice text -> proposal -> confirm -> balance and answer from ledger', async () => {
+  const count = async () => (await call('/api/transactions?limit=20000')).body.length;
+  const n0 = await count(); // a fresh book opens on the demo shop
   const u = await call('/api/understand', { text: 'Ramesh ne ₹500 ka samaan udhaar liya' });
   const p = u.body.proposals[0];
   assert.equal(p.type, 'credit_sale');
   const before = (await call('/api/customers')).body.find((c) => c.id === p.customer.id).balance_paise;
 
   // nothing saved until confirm
-  const tx0 = (await call('/api/transactions')).body.filter((t) => !t.is_sample).length;
-  assert.equal(tx0, 0);
+  assert.equal(await count(), n0);
 
   const body = { request_id: 'req_api_retry_0001', type: p.type, amount: p.amount, customer_id: p.customer.id, source: 'voice' };
   const first = await call('/api/transactions', body);
@@ -105,7 +106,7 @@ test('a spoofed X-Forwarded-For does not reset the per-visitor limit', async () 
 test('writes from another website are refused', async () => {
   const plain = await fetch(base + '/api/transactions', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ request_id: 'req_csrf_plain_01', type: 'cash_sale', amount: 10 }) });
   assert.equal(plain.status, 403);
-  const foreign = await fetch(base + '/api/demo/reset', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
+  const foreign = await fetch(base + '/api/demo', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{"on":false}' });
   assert.equal(foreign.status, 403);
   const own = await fetch(base + '/api/transactions', { method: 'POST', headers: { 'content-type': 'application/json', origin: base }, body: JSON.stringify({ request_id: 'req_csrf_own_0001', type: 'cash_sale', amount: 10 }) });
   assert.equal(own.status, 201);

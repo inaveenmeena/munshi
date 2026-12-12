@@ -107,7 +107,7 @@ Every variable is optional (see `.env.example`). Keys stay on the server; the br
 | `SARVAM_TTS_PACE` · `SARVAM_TTS_PITCH` | `1.3` · `0` | Voice speed (0.5–2.0) and pitch (−0.5–0.5) |
 | `PORT` | `3000` | HTTP port |
 | `MUNSHI_DB_PATH` | `./data/munshi.db` | SQLite file (Docker keeps it in the `munshi-data` volume) |
-| `MUNSHI_SEED_SAMPLE` | `true` | Seed labelled sample data on first start |
+| `MUNSHI_SEED_SAMPLE` | `true` | Fill the demo shop (six weeks of entries) the first time the book is created |
 | `MUNSHI_ALLOW_RESET` | `true` | "Reset demo data" in Settings. Set `false` on a public link |
 | `MUNSHI_RATE_LIMIT_PER_MIN` | `30` | Per-visitor limit on paid routes (Claude, Sarvam) |
 | `MUNSHI_DAILY_PAID_CALLS` | `3000` | Whole-server daily cap on paid routes; after it, typing still works |

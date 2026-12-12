@@ -8,11 +8,12 @@ import { House, BookOpenText, Package, ChartBar, Plus, WifiSlash, ArrowsClockwis
 import { STR, TYPE, LANGS, tr, defaultLang, defaultSpeech } from './i18n.js';
 import { api, enqueue, flushQueue, queued, inr, inrR, rid, istToday, store, buzz, deviceName, billNo, editPayload } from './lib.js';
 import { pickEngine, listen, say, stopSpeaking, tick } from './voice.js';
-import { Home, Khata, Customer, Stock, OrderList, Stats, Sales, CloseDay, DayClosed, Settings } from './Screens.jsx';
-import { Talk } from './Talk.jsx';
+import { Home, Khata, Customer, Stock, StockEdit, Supplier, SupplierEntry, OrderList, Stats, Sales, CloseDay, DayClosed, Settings } from './Screens.jsx';
+import { Talk, launchFromMic } from './Talk.jsx';
 import { Sheets } from './Sheets.jsx';
 import { Onboarding } from './Onboarding.jsx';
-import { useToast, Bars, cx, initials } from './ui.jsx';
+import { useToast, Bars, Logo, cx, initials } from './ui.jsx';
+import { UNITS } from './lineMath.js';
 
 const MONEY = new Set(['cash_sale', 'credit_sale', 'collection', 'expense', 'stock_purchase']);
 
@@ -86,6 +87,8 @@ export function App() {
   const [config, setConfig] = useState(null);
   const [engine, setEngine] = useState('none');
   const [data, setData] = useState({ snapshot: null, customers: [], products: [], todayTx: [] });
+  const dataRef = useRef(data); dataRef.current = data; // read by the first-load retry timer
+  const [loadFailed, setLoadFailed] = useState(false); // the first load could not reach the server
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [pendingSync, setPendingSync] = useState(queued().length);
   const [mic, setMic] = useState('idle');
@@ -137,8 +140,10 @@ export function App() {
       if (seq !== refreshSeq.current) return;
       setData({ snapshot, customers, products, todayTx });
       setOnline(true);
+      setLoadFailed(false);
     } catch (e) {
       if (e.network) setOnline(false);
+      setLoadFailed(true);
     }
   }
 
@@ -169,7 +174,9 @@ export function App() {
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
     const iv = setInterval(() => { if (queued().length) sync(); }, 20000);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(iv); };
+    // until the first load lands, keep trying quietly so the app opens as soon as the server is back
+    const first = setInterval(() => { if (!dataRef.current.snapshot) refresh(); }, 5000);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(iv); clearInterval(first); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (config) setEngine(pickEngine(config)); }, [config]);
@@ -192,6 +199,35 @@ export function App() {
   const pending = () => unresolved().filter((c) => c.state !== 'saving');
 
   function openTalk() { talk.current.open = true; bump(); }
+  /**
+   * A ready-made bill on the listening screen, for trying the bill without speaking:
+   * Settings > "Demo bill", or open the app with ?demo=bill. Nothing is saved until it is lodged.
+   */
+  function demoBill() {
+    const find = (n) => data.products.find((p) => p.name.toLowerCase().startsWith(n));
+    const line = (n, name, quantity, unit, rate, said) => {
+      const product = find(n) || null;
+      const r = rate ?? product?.price ?? null;
+      return { id: lineId(), name: product?.name || name, product, quantity, unit: unit || product?.unit || null, amount: r != null ? Math.round(quantity * r * 100) / 100 : null, said };
+    };
+    talk.current.bill = {
+      lines: [
+        line('cheeni', 'Cheeni', 2, 'kg', 45),
+        line('atta', 'Atta', 5, 'kg', 42),
+        line('toor', 'Toor Dal', 1, 'kg', 160),
+        line('maggi', 'Maggi', 4, 'packet', 14),
+        line('sarson', 'Sarson Tel', 1, 'litre', 185),
+        line('namak', 'Namak', 1, 'packet', null, 'ek packet namak'), // no price yet: Munshi asks for it
+        line('parle', 'Parle G', 3, 'packet', 10, 'Parle-G teen'), // the newest: shows as just heard
+      ],
+      mode: 'cash', modeSaid: false, customer: null, texts: ['demo bill'],
+    };
+    openTalk();
+  }
+  const demoAsked = useRef(new URLSearchParams(location.search).get('demo') === 'bill');
+  useEffect(() => {
+    if (demoAsked.current && data.snapshot) { demoAsked.current = false; demoBill(); }
+  }, [data.snapshot]); // eslint-disable-line react-hooks/exhaustive-deps
   function beginTurn() {
     clearTimeout(closeTimer.current);
     if (!talk.current.open) talk.current.stockMode = false;
@@ -226,8 +262,10 @@ export function App() {
     setMic('processing');
     const p = pending().find((c) => blockers(c.p).length) || pending()[0];
     const context = {
-      stock: !!talk.current.stockMode || undefined,
+      stock: talk.current.stockMode || undefined,
       bill: talk.current.bill?.lines.length ? true : undefined,
+      // the open bill's lines, so "Maggi hatao" or "cheeni 3 kilo kar do" can change one
+      billLines: talk.current.bill?.lines.length ? talk.current.bill.lines.map((l) => ({ id: l.id, name: l.name, product_id: l.product?.id })) : undefined,
       lastCustomerId: ctx.current.lastCustomerId,
       pending: p ? { issues: (p.p.issues || []).filter((i) => i.blocking).map((i) => ({ field: i.field, code: i.code, blocking: true })).concat(blockers(p.p).map((f) => ({ field: f, blocking: true }))), customer: p.p.customer, type: p.p.type, amount: p.p.amount } : null,
       recent: ctx.current.turns.slice(-6),
@@ -257,6 +295,8 @@ export function App() {
   }
 
   function route(r, text, source) {
+    if (r.edits?.length) applyEdits(r.edits, text);
+    if (r.kind === 'bill_edit') { if (!muted) tick(); bump(); return; }
     if (r.kind === 'command') return command(r.command);
     if (r.kind === 'fill') return fill(r.fill);
     if (r.kind === 'clarify') { addBot(r.text, { ask: true }); remember(r.text); speak(r.text); return; }
@@ -275,7 +315,6 @@ export function App() {
         r.proposals.forEach((p) => addToBill(p, text));
         if (!muted) tick();
         bump();
-        nextInCounter();
         return;
       }
       const added = r.proposals.map((p) => {
@@ -301,7 +340,7 @@ export function App() {
   }
 
   // ---------------------------------------------------------------- the open bill
-  const billing = (source) => counterOn && talk.current.open && !talk.current.stockMode && (source === 'voice' || source === 'typed');
+  const billing = (source) => talk.current.open && !talk.current.stockMode && (source === 'voice' || source === 'typed');
   const PRICE_ASK = new Set(['amount_missing', 'item_price_missing', 'bill_total_missing', 'amount_unusual', 'amount_ambiguous']);
   /** A sale the bill can take: goods or an amount, nothing to ask but a price. */
   function billLine(p) {
@@ -334,12 +373,38 @@ export function App() {
     for (const l of linesOf(p)) {
       // "atta 45" after "1 kilo atta": the price of the line already there, not a second line
       const same = l.product && l.amount != null && b.lines.find((x) => x.product?.id === l.product.id && x.amount == null && (l.quantity == null || x.quantity == null || x.quantity === l.quantity));
-      if (same) same.amount = l.amount; else b.lines.push(l);
+      // each line keeps the words it came from, so the bill can show what was heard
+      if (same) { same.amount = l.amount; same.said = text; } else b.lines.push({ ...l, said: text });
     }
     const said = p.payment_mode && !(p.issues || []).some((i) => i.code === 'mode_assumed' || i.code === 'mode_unclear');
     if (p.type === 'credit_sale') { b.mode = 'udhaar'; b.modeSaid = true; b.customer = p.customer; }
     else if (said) { b.mode = p.payment_mode === 'credit' ? 'udhaar' : p.payment_mode; b.modeSaid = true; }
     else if (!b.mode) b.mode = p.payment_mode === 'upi' ? 'upi' : 'cash';
+  }
+  /** Spoken corrections to lines already on the bill: remove one, or set its count, rate or price. */
+  function applyEdits(edits, text) {
+    const r2 = (n) => Math.round(n * 100) / 100;
+    editBill((b) => {
+      for (const e of edits) {
+        const l = b.lines.find((x) => x.id === e.id);
+        if (!l) continue;
+        if (e.op === 'remove') { b.lines = b.lines.filter((x) => x !== l); continue; }
+        const known = data.products.find((p) => p.id === l.product?.id)?.price ?? null;
+        let rate = l.quantity > 0 && l.amount != null ? l.amount / l.quantity : known;
+        if (e.quantity != null) {
+          // "500 gram" on a line counted in kilos: the rate moves to the new unit
+          const from = UNITS[l.unit]; const to = e.unit && e.unit !== l.unit ? UNITS[e.unit] : null;
+          if (rate != null && from && to && from.base === e.unit) rate = rate / from.factor;
+          else if (rate != null && from && to && to.base === l.unit) rate = rate * to.factor;
+          l.quantity = e.quantity; if (e.unit) l.unit = e.unit;
+          delete l.items;
+        }
+        if (e.rate != null) l.amount = r2(e.rate * (l.quantity > 0 ? l.quantity : 1));
+        else if (e.amount != null) l.amount = e.amount;
+        else if (e.quantity != null && rate != null) l.amount = r2(rate * l.quantity);
+        l.check = false; l.said = text; l.fixed = Date.now();
+      }
+    });
   }
   const billTotal = (b) => Math.round((b?.lines || []).reduce((a, l) => a + (l.amount || 0), 0) * 100) / 100;
   const billReady = (b) => !!b?.lines.length && b.lines.every((l) => l.amount > 0) && (b.mode !== 'udhaar' || ['matched', 'new'].includes(b.customer?.status));
@@ -454,29 +519,23 @@ export function App() {
       if (p.type === 'reverse') { p.target.reversed = true; c.afterBalance = res.customer?.balance_paise; }
       else if (path === '/api/stock') c.stockAfter = res.product.quantity;
       else {
-        c.saved = res.transaction; c.afterBalance = res.customer?.balance_paise; c.customerName = res.customer?.name; c.stockLeft = res.stock;
+        c.saved = res.transaction; c.afterBalance = res.customer?.balance_paise; c.customerName = res.customer?.name; c.stockLeft = res.stock; c.stockSkipped = res.stock_skipped;
         ctx.current.saved.push(Object.assign(res.transaction, { customer_name: res.customer?.name }));
         if (res.customer) ctx.current.lastCustomerId = res.customer.id;
       }
       bump();
       buzz([20, 60, 20]);
       await refresh();
-      const fromVoice = c.source === 'voice' || c.source === 'typed';
-      if (counterOn && fromVoice && talk.current.open && p.type !== 'reverse') {
-        counter.current.log.unshift(c);
-        counter.current.log = counter.current.log.slice(0, 30);
-        if (isStock(p) && !talk.current.stockMode) { speak(savedLine(c)); closeAfterStock(); return; }
-        if (!muted) tick();
-        bump();
-        nextInCounter();
-        return;
-      }
+      // a stock count said by voice: say it, then close (the Maal page shows the new count)
+      if (isStock(p) && talk.current.open && (c.source === 'voice' || c.source === 'typed')) { speak(savedLine(c)); closeAfterStock(); return; }
+      // a lodged bill is done: back to Home, where the day's total has moved, with Undo on a toast
+      if (c.engine === 'bill' && talk.current.open) { closeTalk(); go('home'); }
       speak(savedLine(c));
       // Undo stays available for 6 s even after the sheet closes (reversal, never a delete).
       if (c.saved && !talk.current.open) {
         const x = c.saved;
         toastAdd({
-          title: tr(savedLine(c), lang), description: [c.stockLeft && stockLine(c.stockLeft), x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null].filter(Boolean).join(' · '),
+          title: tr(savedLine(c), lang), description: [c.stockLeft && stockLine(c.stockLeft), skipLine(c.stockSkipped), x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null].filter(Boolean).join(' · '),
           onUndo: () => undoSave(c),
           onEdit: () => setSheet({ kind: 'entry', payload: editPayload(x) }),
         });
@@ -497,14 +556,6 @@ export function App() {
     }
   }
 
-  /** Counter mode: once nothing in this turn is waiting for an answer, listen for the next one. */
-  function nextInCounter() {
-    clearTimeout(closeTimer.current);
-    closeTimer.current = setTimeout(() => {
-      if (!talk.current.open || counter.current.hold || unresolved().length || listener.current) return;
-      startListening();
-    }, 250);
-  }
   function closeAfterStock() {
     clearTimeout(closeTimer.current);
     closeTimer.current = setTimeout(() => { if (!unresolved().length) closeTalk(); }, 1400);
@@ -555,22 +606,29 @@ export function App() {
   /** WhatsApp (or the phone's share sheet) with ready text. */
   async function share(text) {
     try {
+      // the phone's own share sheet: WhatsApp, SMS, Telegram, anything. Without one, copy to paste anywhere.
       if (navigator.share) await navigator.share({ text });
-      else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-    } catch { /* share cancelled */ }
+      else { await navigator.clipboard.writeText(text); showToast(L({ en: 'Copied. Paste it in any app', hi: 'कॉपी हो गया, किसी भी ऐप में पेस्ट करें', hinglish: 'Copy ho gaya, kisi bhi app mein paste karein' })); }
+    } catch (e) { if (e?.name !== 'AbortError') showToast(L({ en: 'Could not share', hi: 'शेयर नहीं हो पाया', hinglish: 'Share nahi ho paya' }), true); }
   }
-  /** Draft a reorder message to the supplier for a low item. */
-  function reorder(p) {
-    const need = Math.max(1, Math.round(p.low_threshold * 3 - p.quantity));
-    share(t('reorderMsg', { item: p.name.split(' (')[0], qty: `${need} ${p.unit}`, shop: shop || t('myShop') }));
+  /** WhatsApp straight to a saved number (91XXXXXXXXXX); with none, the phone's share sheet. */
+  function whatsapp(phone, text) {
+    if (!phone) return share(text);
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   }
   /** Toast for an entry saved from a form or Touch mode: Undo (a reversal) and Edit (a correction). */
+  // a sale in a unit the item is not counted in ("2 packet" of a kg item) leaves stock alone: say so
+  function skipLine(sk) {
+    if (!sk?.length) return null;
+    const names = sk.map((i) => `${i.name} (${i.unit})`).join(', ');
+    return tr({ en: `Stock not changed: ${names}`, hi: `स्टॉक नहीं बदला: ${names}`, hinglish: `Stock nahi badla: ${names}` }, lang);
+  }
   function announce(res) {
     const x = res.transaction;
     buzz([20, 60, 20]);
     const who = res.customer?.name ? ` · ${res.customer.name}` : '';
     toastAdd({
-      title: `${t('saved')}: ${tr(TYPE[x.type], lang)} ${inr(x.amount_paise)}${who}`, description: x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null,
+      title: `${t('saved')}: ${tr(TYPE[x.type], lang)} ${inr(x.amount_paise)}${who}`, description: [skipLine(res.stock_skipped), x.bill_no ? `${t('bill')} ${billNo(x.bill_no)}` : null].filter(Boolean).join(' · ') || null,
       onUndo: () => (res.original ? undoEdit(x, res.original) : undoSave({ saved: x })),
       onEdit: () => setSheet({ kind: 'entry', payload: editPayload(x) }),
     });
@@ -610,7 +668,8 @@ export function App() {
       const nm = p.product.name.split(' (')[0];
       return { hi: `हो गया। ${nm} अब ${c.stockAfter} ${p.unit || p.product.unit}।`, hinglish: `Ho gaya. ${nm} ab ${c.stockAfter} ${p.unit || p.product.unit}.`, en: `Done. ${nm} is now ${c.stockAfter} ${p.unit || p.product.unit}.` };
     }
-    const what = TYPE[p.type] || {};
+    // a sale paid by UPI is not "nakad": say how it was paid
+    const what = p.type === 'cash_sale' && p.payment_mode === 'upi' ? { hi: 'UPI बिक्री', hinglish: 'UPI bikri', en: 'UPI sale', ta: 'UPI விற்பனை' } : TYPE[p.type] || {};
     return { hi: `लिख लिया: ${what.hi || ''} ${inrR(p.amount)}।`, hinglish: `Likh liya: ${what.hinglish || ''} ${inrR(p.amount)}.`, en: `Saved: ${(what.en || '').toLowerCase()} of ${inrR(p.amount)}.`, ta: `பதிவு: ${what.ta || ''} ${inrR(p.amount)}.` };
   }
 
@@ -622,10 +681,10 @@ export function App() {
     counter.current.misses = 0;
     startListening();
   }
-  /** The Maal page's own mic: every sentence is a stock count ("Maggi 20", "cheeni khatam"). */
-  function onStockMic() {
+  /** The Maal page's mics: 'add' ("20 kilo cheeni aaya") or 'count' ("Maggi 20", "cheeni khatam"). */
+  function onStockMic(kind = 'count') {
     if (!talk.current.open) { talk.current.feed = []; openTalk(); }
-    talk.current.stockMode = true;
+    talk.current.stockMode = kind === 'add' ? 'add' : 'count';
     onMic();
   }
   /** Orb tap in counter mode: pause listening without closing; tap again to go on.
@@ -652,7 +711,10 @@ export function App() {
       try {
         const r = await api('/api/understand/preview', { method: 'POST', body: { text: words, context: { bill: talk.current.bill?.lines.length ? true : undefined, lastCustomerId: ctx.current.lastCustomerId } } });
         if (seq !== preview.current.seq || gen !== turnGen.current || !listener.current) return;
-        preview.current.lines = r.kind === 'proposals' ? r.proposals.filter(billLine).flatMap(linesOf).map((l) => ({ ...l, hearing: true })) : [];
+        const next = r.kind === 'proposals' ? r.proposals.filter(billLine).flatMap(linesOf).map((l) => ({ ...l, hearing: true })) : [];
+        // a half-said word ("... aur e") reads as nothing: keep what was already heard, or the bill blinks out
+        if (!next.length) return;
+        preview.current.lines = next;
         bump();
       } catch { /* the preview is a nicety; the final words still count */ }
     }, 250);
@@ -671,8 +733,6 @@ export function App() {
       onFinal: (r) => { counter.current.misses = 0; holdPreview(); if (gen === turnGen.current) handleUtterance(r.text, 'voice', r.engine === 'sarvam' ? `Sarvam · ${r.language || ''}` : r.language, r.english); },
       onError: (msg) => {
         const denied = /permission|ijaazat|allow/i.test(msg);
-        // counter mode: a quiet moment is not an error; after two in a row, stop and wait for a tap
-        if (!denied && counterOn && counter.current.log.length && /sunai nahi/i.test(msg) && ++counter.current.misses < 3) { counter.current.quiet = true; return; }
         addBot(denied ? STR.micBlocked : { hi: msg, hinglish: msg, en: msg }, { error: true });
         speak(denied ? STR.micBlocked : { hi: msg, hinglish: msg, en: msg });
       },
@@ -680,7 +740,6 @@ export function App() {
         if (listener.current === ctl) listener.current = null;
         if (!preview.current.held) clearPreview();
         setMic((m) => (m === 'listening' ? 'idle' : m));
-        if (counter.current.quiet) { counter.current.quiet = false; if (gen === turnGen.current) nextInCounter(); }
       },
     }, { manual: tapStop });
     listener.current = ctl;
@@ -704,8 +763,10 @@ export function App() {
     shop, setShop: (v) => { setShopState(v); store.set('shop', v); },
     upi, setUpi: (v) => { setUpiState(v); store.set('upi', v); },
     lang, setLang, speechLang, setSpeechLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
-    onMic, onStockMic, replaceSaved, bill: talk.current.bill, hearing: preview.current.lines, billTotal, billReady, editBill, lodgeBill, stockMode: !!talk.current.stockMode, screen, pauseCounter, counterOn, setCounter, tapStop, setTapStop, counterLog: counter.current.log, switchSaved, handleUtterance, save, post, resolved, announce, undoSave, share, reorder, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
+    onMic, onStockMic, demoBill, replaceSaved, bill: talk.current.bill, hearing: preview.current.lines, billTotal, billReady, editBill, lodgeBill, stockMode: talk.current.stockMode || null, screen, pauseCounter, counterOn, setCounter, tapStop, setTapStop, counterLog: counter.current.log, switchSaved, handleUtterance, save, post, resolved, announce, undoSave, share, whatsapp, queueReverse, closeTalk, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
+    // the app's own sheet instead of the browser's grey confirm box
+    confirm: (text, yes) => new Promise((res) => setSheet({ kind: 'confirm', payload: { text, yes, res } })),
     setTab, go, route: screen, talk: talk.current, bump, ctx: ctx.current, beginTurn,
     bigText, setBigText: (v) => { setBigText(v); store.set('bigText', v); },
     toggleMute: () => { setMuted((m) => { store.set('muted', !m); if (!m) stopSpeaking(); return !m; }); },
@@ -713,7 +774,7 @@ export function App() {
 
   if (!onboarded) return <Onboarding lang={lang} setLang={setLang} shop={shop} setShop={app.setShop} onDone={() => { store.set('onboarded', true); setOnboarded(true); }} />;
 
-  const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
+  const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, stockEdit: StockEdit, supplier: Supplier, supplierEntry: SupplierEntry, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
   const Screen = SCREENS[screen.name] || Home;
   const showNav = TABS.includes(screen.name);
   // visible words under the icons, the same words as the page titles
@@ -728,13 +789,13 @@ export function App() {
     <div className="relative mx-auto min-h-dvh max-w-[480px] bg-paper text-ink">
       <a href="#main" className="sr-only z-50 rounded-full bg-forest px-4 py-2 text-lime focus:not-sr-only focus:fixed focus:top-2 focus:left-2">{skip}</a>
       {(!online || pendingSync > 0) && (
-        <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-ink px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] text-[0.875rem] font-semibold text-white">
+        <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-ink px-4 py-2 pt-[max(8px,env(safe-area-inset-top))] text-meta font-semibold text-white">
           {!online ? <WifiSlash weight="bold" /> : <ArrowsClockwise weight="bold" />}
           {!online ? t('offlineBanner') : t('pendingSync', { n: pendingSync })}
         </div>
       )}
       <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : 'pb-10')}>
-        {data.snapshot ? <Screen app={app} key={screen.name + (screen.id || '')} /> : <Loading app={app} />}
+        {data.snapshot ? <Screen app={app} key={screen.name + (screen.id || '')} /> : <Loading app={app} failed={loadFailed} onRetry={refresh} />}
       </main>
 
       {showNav && (
@@ -747,14 +808,14 @@ export function App() {
               return (
                 <button key={key} type="button" aria-current={on ? 'page' : undefined} onClick={() => setTab(key)}
                   className={cx('relative flex h-[72px] flex-col items-center justify-center gap-0.5 border-0 bg-transparent transition-colors duration-300', on ? 'text-lime' : 'text-white/70')}>
-                  <I weight={on ? 'fill' : 'regular'} className="text-[1.3125rem]" aria-hidden="true" />
-                  <span className="max-w-full overflow-hidden px-0.5 text-[0.75rem] leading-none font-semibold text-ellipsis whitespace-nowrap">{label}</span>
+                  <I weight={on ? 'fill' : 'regular'} className="text-title" aria-hidden="true" />
+                  <span className="max-w-full overflow-hidden px-0.5 text-micro leading-none font-semibold text-ellipsis whitespace-nowrap">{label}</span>
                 </button>
               );
             })() : (
-              <button key="mic" type="button" aria-label={micLabel} onClick={micAction} data-state={mic}
+              <button key="mic" type="button" aria-label={micLabel} onClick={(e) => { if (!touchMode) launchFromMic(e.currentTarget.querySelector('.mic-ball')); micAction(); }} data-state={mic}
                 className="relative grid h-[72px] place-items-center border-0 bg-transparent">
-                <span className="mic-ball grid size-[58px] place-items-center rounded-full text-[1.5rem] text-forest">
+                <span className="mic-ball grid size-[58px] place-items-center rounded-full text-title text-forest">
                   {touchMode ? <Plus weight="bold" /> : <Bars live={mic === 'listening'} heights={[9, 17, 24, 14, 8]} />}
                 </span>
               </button>
@@ -769,11 +830,56 @@ export function App() {
   );
 }
 
-function Loading({ app }) {
+/**
+ * First load: the home screen's own shape, so nothing jumps when the numbers land.
+ * If the server cannot be reached, it says so plainly and offers a retry (it also retries by itself).
+ */
+function Loading({ app, failed, onRetry }) {
+  const { t, L } = app;
+  const [trying, setTrying] = useState(false);
+  const retry = async () => { setTrying(true); await onRetry(); setTrying(false); };
   return (
-    <div className="flex flex-col items-center gap-4 pt-40 text-sub" role="status">
-      <img src="/brand/munshi-face.png" alt="" className="size-16 animate-pulse" />
-      <span className="text-[0.9375rem] font-semibold">{app.t('thinking')}</span>
+    <div className="pb-32" role="status" aria-busy={!failed}>
+      <span className="sr-only">{failed ? '' : L({ en: 'Opening your khata', hi: 'आपका खाता खुल रहा है', hinglish: 'Aapka khata khul raha hai', ta: 'உங்கள் கணக்கு திறக்கிறது' })}</span>
+      <div className="flex items-center justify-between px-5 pt-1.5">
+        <Logo />
+        <span className="skel size-11 rounded-full" />
+      </div>
+      <span className="skel mx-6 mt-6 mb-3.5 block h-4 w-40 rounded-full" />
+      <section className="hero-quiet relative mx-4 rounded-[24px] px-6 pt-6 pb-5">
+        <span className="hero-dots" />
+        {failed ? (
+          <div className="relative flex flex-col items-start gap-3 py-2" role="alert">
+            <span className="grid size-11 place-items-center rounded-full bg-white/10 text-[1.375rem] text-lime"><WifiSlash weight="bold" /></span>
+            <p className="m-0 text-title leading-snug font-semibold">{L({ en: 'Can’t reach Munshi right now', hi: 'मुंशी से जुड़ नहीं पा रहे', hinglish: 'Munshi se jud nahi pa rahe', ta: 'முன்ஷியை அடைய முடியவில்லை' })}</p>
+            <p className="m-0 text-body text-white/80">{L({ en: 'Check the internet or the shop computer. We keep trying on our own.', hi: 'इंटरनेट या दुकान का कंप्यूटर देखिए। हम खुद भी कोशिश करते रहेंगे।', hinglish: 'Internet ya dukaan ka computer dekhiye. Hum khud bhi koshish karte rahenge.', ta: 'இணையத்தைச் சரிபார்க்கவும். நாங்களும் முயற்சிக்கிறோம்.' })}</p>
+            <button type="button" onClick={retry} disabled={trying} className="press mt-1 flex h-12 items-center gap-2 rounded-full border-0 bg-lime px-5 text-row font-semibold text-forest disabled:opacity-60">
+              <ArrowsClockwise weight="bold" className={trying ? 'animate-spin' : ''} />{t('retry')}
+            </button>
+          </div>
+        ) : (
+          <div className="relative flex flex-col gap-3" aria-hidden="true">
+            <span className="skel-dark block h-4 w-24 rounded-full" />
+            <span className="skel-dark block h-12 w-40 rounded-2xl" />
+            <span className="skel-dark block h-4 w-28 rounded-full" />
+            <span className="mt-3 block h-px bg-white/12" />
+            <span className="skel-dark block h-2 rounded-full" />
+            <div className="grid grid-cols-3 gap-3">{[0, 1, 2].map((i) => <span key={i} className="skel-dark block h-9 rounded-xl" />)}</div>
+          </div>
+        )}
+      </section>
+      <div className="mx-4 mt-3 grid grid-cols-2 gap-3" aria-hidden="true">
+        {[0, 1].map((i) => (
+          <div key={i} className="flex flex-col gap-2.5 rounded-[24px] bg-white px-3.5 pt-3 pb-3.5 shadow-card">
+            <span className="flex items-center gap-2"><span className="skel size-8 rounded-xl" /><span className="skel h-3.5 w-20 rounded-full" /></span>
+            <span className="skel h-7 w-24 rounded-lg" />
+            <span className="skel h-3.5 w-16 rounded-full" />
+          </div>
+        ))}
+      </div>
+      <div className="mx-4 mt-3 flex items-center gap-3 rounded-[24px] bg-white px-4 py-3.5 shadow-card" aria-hidden="true">
+        <span className="skel size-10 rounded-xl" /><span className="flex flex-1 flex-col gap-2"><span className="skel h-4 w-44 rounded-full" /><span className="skel h-3 w-32 rounded-full" /></span>
+      </div>
     </div>
   );
 }

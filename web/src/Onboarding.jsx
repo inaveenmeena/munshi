@@ -102,7 +102,7 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
       </div>
       <div key={step} className="flex flex-1 animate-in flex-col gap-2 pt-8">
         <h1 className="m-0 text-[1.875rem] leading-[1.08] font-extrabold tracking-[-.035em]">{steps.title}</h1>
-        <p className="m-0 pb-5 text-[1rem] text-sub-2">{steps.sub}</p>
+        <p className="m-0 pb-5 text-[1rem] text-sub">{steps.sub}</p>
         {steps.body}
       </div>
       <PrimaryButton className="h-[60px] w-full" onClick={step === 4 && mic === 'ask' ? askMic : next}>

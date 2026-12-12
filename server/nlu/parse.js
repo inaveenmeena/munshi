@@ -34,6 +34,8 @@ export function normalize(text) {
   s = s.replace(/\byu pi ai\b/g, 'upi').replace(/\bji pe\b/g, 'gpay');
   s = s.split(' ').map((t) => VERB_FORM[t] || LOANS[t] || t).join(' ');
   s = quarterKilo(s);
+  // "paav bhar", "kilo bhar": "bhar" only means "a full", the amount is already said
+  s = s.replace(/\b(kilo|kg|gram|g|litre|litar|packet) bhar\b/g, '$1');
   return { text: s, tokens: s.split(' ').filter(Boolean), devanagari };
 }
 
@@ -420,11 +422,15 @@ export function findItems(tokens, products, customers = []) {
     const after = tokens[end + 1];
     const priced = opens && /^\d/.test(tokens[end] || '') && !qty.some((x) => x.start === end)
       && (after == null || SEP.has(after) || MONEY_AFTER.has(after) || MODE_WORD.test(after));
-    if (!counted && !priced) continue;
+    // "aur jeera paav bhar": a new item followed by its quantity
+    // (and the quantity ends the line: in "bought 10 packets parle g" it belongs to what follows)
+    const sq = qty.find((x) => x.start === end);
+    const sized = opens && sq && (sq.end >= tokens.length || SEP.has(tokens[sq.end]));
+    if (!counted && !priced && !sized) continue;
     const ws = tokens.slice(i, end);
     // a customer ("Ramesh 200") or a person word before ne/ko/se is not an item
     if (STOP_AFTER_NAME.has(tokens[end]) || findCustomer(ws, customers).status === 'matched') { i = end - 1; continue; }
-    lines.push({ start: i, end, product: null, name: ws.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' '), loose: true });
+    lines.push({ start: i, end, product: null, name: ws.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' '), loose: !sized }); // a kilo/gram says goods, not a person
     i = end - 1;
   }
   // an unknown word just before a known item describes it ("mustard oil"): not a line of its own
@@ -453,7 +459,7 @@ export function findItems(tokens, products, customers = []) {
     const L = lines[n];
     const lo = n ? lines[n - 1].end : 0;
     const hi = n + 1 < lines.length ? lines[n + 1].start : tokens.length;
-    const q = qty.find((x) => x.end <= L.start && x.start >= lo && L.start - x.end <= 1) || qty.find((x) => x.start >= L.end && x.start - L.end <= 1 && x.end <= hi && !SEP.has(tokens[L.end])); // "maggi, 1 kilo dal": that kilo is the dal's
+    const q = qty.find((x) => x.end <= L.start && x.start >= lo && L.start - x.end <= 1 && !SEP.has(tokens[x.end])) || qty.find((x) => x.start >= L.end && x.start - L.end <= 1 && x.end <= hi && !SEP.has(tokens[L.end])); // "maggi, 1 kilo dal": that kilo is the dal's
     if (q) { L.quantity = q.value; L.unit = q.unit; } else if (L.count != null) L.quantity = L.count;
     // the quantity of the next line belongs to it, so stop before it
     const nextQ = n + 1 < lines.length ? qty.find((x) => x.end <= lines[n + 1].start && lines[n + 1].start - x.end <= 1 && x.start >= L.end) : null;
@@ -591,7 +597,7 @@ export function parseUtterance(rawText, env) {
 
   // 3b. On the Maal page every sentence is about stock: "Maggi 20" is a count, not ₹20
   if (ctx.stock) {
-    const st = stockTalk(tokens, env, today, text);
+    const st = stockTalk(tokens, env, today, text, ctx.stock);
     if (st) return { ...base, kind: 'proposals', proposals: st };
   }
 
@@ -635,9 +641,10 @@ const UPI_WORD = new RegExp(`^(${UPI_WORDS})$`);
  * Maal page: "Maggi 20, cheeni 15 kilo" sets counts; "20 Maggi aaye" / "Maggi 10 aur" adds;
  * "Maggi khatam" is zero. Rupees ("500 ka maal aaya") fall through to a purchase.
  */
-function stockTalk(tokens, env, today, text) {
+function stockTalk(tokens, env, today, text, mode) {
   if (classifyNumbers(tokens).money.length) return null;
-  const adds = RE.purchase.test(text) || RE.arrivedItems.test(text) || RE.addTo.test(text);
+  // "Maal aaya" mode: every count came in; "Ginti" mode: a count is what is on the shelf, unless the words say it arrived
+  const adds = mode === 'add' || RE.purchase.test(text) || RE.arrivedItems.test(text) || RE.addTo.test(text);
   const out = [];
   let cur = [];
   const segs = [];
@@ -705,7 +712,8 @@ function itemSale(tokens, env, today, text) {
     business_date: today, date_label: dateLabel(today, today), text,
     issues: [issue('amount', 'amount_missing', true), ...(mode ? [] : [issue('mode', 'mode_unclear', false)])],
   };
-  if (lines.length === 1) return { ...base, product: lines[0].product, quantity: lines[0].quantity ?? 1, unit: lines[0].unit };
+  // one item not in the list keeps its name as a line ("ek kilo jeera"), not a nameless sale
+  if (lines.length === 1 && lines[0].product) return { ...base, product: lines[0].product, quantity: lines[0].quantity ?? 1, unit: lines[0].unit };
   return { ...base, product: null, quantity: null, unit: null, items: lines.map((l) => ({ ...l, quantity: l.quantity ?? 1, rate: null, amount: null })) };
 }
 
@@ -756,7 +764,8 @@ function unknownItem(tokens, p, env) {
 /** Rate, pay-by date and supplier, added to any proposal. */
 function extras(p, tokens, raw, today, env = {}) {
   const out = { ...p };
-  if ((out.type === 'cash_sale' || out.type === 'credit_sale') && !out.product && !out.items?.length && out.amount != null && (!out.customer || out.customer.status === 'none' || out.customer.status === 'missing')) {
+  // an unknown item with its price ("bournvita 100") or with its count ("jeera paav bhar": the price is asked on the bill)
+  if ((out.type === 'cash_sale' || out.type === 'credit_sale') && !out.product && !out.items?.length && (out.amount != null || out.quantity != null) && (!out.customer || out.customer.status === 'none' || out.customer.status === 'missing')) {
     const u = unknownItem(tokens, out, env);
     if (u) {
       out.quantity = u.quantity;

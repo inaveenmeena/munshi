@@ -5,6 +5,7 @@
 
 import * as L from './ledger.js';
 import { parseUtterance } from './nlu/parse.js';
+import { billEdit } from './nlu/billEdit.js';
 import { answerQuery } from './answers.js';
 import { brain, llmConfigured } from './brain.js';
 import { istDate } from './time.js';
@@ -23,6 +24,16 @@ const settled = (p) => {
 };
 
 export async function understand(db, { text, context = {}, today = istDate(), useLlm = true }) {
+  // With a bill open, "Maggi hatao" or "cheeni 3 kilo kar do" changes a line already on it.
+  // What is left of the sentence ("... aur ek namak") is read as new items, as usual.
+  const lines = Array.isArray(context.billLines) ? context.billLines.slice(0, 80).map((l) => ({ id: String(l?.id || '').slice(0, 64), name: String(l?.name || '').slice(0, 80), product_id: l?.product_id ? String(l.product_id).slice(0, 64) : undefined })).filter((l) => l.id && l.name) : [];
+  const fix = lines.length ? billEdit(text, lines, L.listProducts(db)) : null;
+  if (fix) {
+    if (!fix.rest) return { raw: text, kind: 'bill_edit', edits: fix.edits, engine: 'rules' };
+    const { billLines, ...ctx } = context;
+    const more = await understand(db, { text: fix.rest, context: ctx, today, useLlm });
+    return { ...more, raw: text, edits: fix.edits };
+  }
   const env = { customers: L.listCustomers(db), products: L.listProducts(db), context, today, payDefault: L.usualPayMode(db) };
   const rules = parseUtterance(text, env);
 
