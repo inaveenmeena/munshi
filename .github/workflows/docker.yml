@@ -43,7 +43,7 @@ jobs:
           js=$(echo "$html" | grep -o '/assets/[^"]*\.js' | head -1)
           test -n "$js" && curl -fsS -o /dev/null "http://localhost:3000$js"
           curl -fsS -o /dev/null http://localhost:3000/manifest.webmanifest
-          curl -fsS -o /dev/null http://localhost:3000/munshi.png
+          curl -fsS -o /dev/null http://localhost:3000/icon-192.png
 
       - name: Keys report "not set" and the app still works
         run: |
