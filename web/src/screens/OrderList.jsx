@@ -168,7 +168,7 @@ export function OrderList({ app }) {
         // one way out: pick a supplier (or add one's WhatsApp number) and the list goes there
         <div className="sticky bottom-0 z-[5] mt-auto grid grid-cols-[58px_1fr] gap-2.5 bg-[linear-gradient(180deg,rgba(243,244,240,0),#F3F4F0_30%)] px-4 pt-6 pb-[max(22px,env(safe-area-inset-bottom))]">
           <button type="button" aria-label={L({ en: 'Share list', hi: 'सूची भेजें', hinglish: 'List bhejein' })} onClick={() => app.share(text)} className="grid h-[58px] place-items-center rounded-full border-0 bg-white text-[1.375rem] shadow-card"><ShareNetwork weight="duotone" /></button>
-          <PrimaryButton className="h-[58px]" onClick={() => (to ? sendTo() : app.openSheet('orderTo', { text, amount: total }))}><WhatsappLogo weight="fill" /><span className="truncate">{to ? L({ en: `Send to ${to.name}`, hi: `${to.name} को भेजें`, hinglish: `${to.name} ko bhejein` }) : L({ en: 'Order now', hi: 'ऑर्डर करें', hinglish: 'Order karein' })}</span></PrimaryButton>
+          <PrimaryButton data-tour="order" className="h-[58px]" onClick={() => (to ? sendTo() : app.openSheet('orderTo', { text, amount: total }))}><WhatsappLogo weight="fill" /><span className="truncate">{to ? L({ en: `Send to ${to.name}`, hi: `${to.name} को भेजें`, hinglish: `${to.name} ko bhejein` }) : L({ en: 'Order now', hi: 'ऑर्डर करें', hinglish: 'Order karein' })}</span></PrimaryButton>
         </div>
       )}
     </div>

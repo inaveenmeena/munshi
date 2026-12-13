@@ -14,7 +14,7 @@ import { StockEdit } from './screens/StockEdit.jsx';
 import { Stats } from './screens/Stats.jsx';
 import { CloseDay } from './screens/CloseDay.jsx';
 import { DayClosed } from './screens/DayClosed.jsx';
-import { LiveDemo } from './screens/LiveDemo.jsx';
+import { LiveTour } from './screens/LiveTour.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Talk } from './Talk.jsx';
 import { launchFromMic } from './talk/orb.jsx';
@@ -35,9 +35,9 @@ import { createMicrophone } from './voice/microphone.js';
 
 // Screens reachable from the bottom bar, and the parent tab of each pushed screen.
 const TABS = ['home', 'khata', 'stock', 'stats'];
-const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home', liveDemo: 'settings' };
+const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home' };
 
-const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, stockEdit: StockEdit, supplier: Supplier, supplierEntry: SupplierEntry, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings, liveDemo: LiveDemo };
+const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, stockEdit: StockEdit, supplier: Supplier, supplierEntry: SupplierEntry, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
 
 export function App() {
   // remembered choice, else a guess from the device (stored so dates and numbers follow it too)
@@ -61,6 +61,7 @@ export function App() {
   const [onboarded, setOnboarded] = useState(() => !new URLSearchParams(location.search).has('welcome') && store.get('onboarded', false));
   const [engine, setEngine] = useState('none');
   const [sheet, setSheet] = useState(null);
+  const [touring, setTouring] = useState(false);
   const [, bump] = useReducer((x) => x + 1, 0);
   // conversation lives in refs: async handlers always see the latest version
   const talk = useRef({ open: false, feed: [], line: null });
@@ -128,6 +129,7 @@ export function App() {
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
     // the app's own sheet instead of the browser's grey confirm box
     confirm: (text, yes) => new Promise((res) => setSheet({ kind: 'confirm', payload: { text, yes, res } })),
+    startTour: () => setTouring(true), touring,
     setTab, go, route: screen, talk: talk.current, bump, ctx: ctx.current, beginTurn,
     bigText, setBigText: (v) => { setBigText(v); store.set('bigText', v); },
     toggleMute: () => { setMuted((m) => { store.set('muted', !m); if (!m) stopSpeaking(); return !m; }); },
@@ -155,7 +157,7 @@ export function App() {
           {online && pendingSync > 0 && <button type="button" className="min-h-11 shrink-0 rounded-full bg-white px-3 text-ink" onClick={() => sync(true)}>{t('retry')}</button>}
         </div>
       )}
-      <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : screen.name !== 'liveDemo' && 'pb-10')}>
+      <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : 'pb-10')}>
         {data.snapshot ? <Screen app={app} key={screen.name + (screen.id || '')} /> : <Loading app={app} failed={loadFailed} onRetry={refresh} />}
       </main>
 
@@ -187,6 +189,7 @@ export function App() {
 
       {talk.current.open && <Talk app={app} />}
       {sheet && <Sheets app={app} sheet={sheet} />}
+      {touring && <LiveTour app={app} onEnd={() => setTouring(false)} />}
       {reviews.length > 0 && <ConfirmSheet app={app} payload={reviews[0]} close={() => setReviews(list => list.slice(1))} />}
     </div>
   );

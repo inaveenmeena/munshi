@@ -19,3 +19,6 @@ voice-audition/
 # Samajh score reports
 test/fixtures/report-*.json
 /munshi-handoff-*.zip
+
+# Pitch decks stay local
+*.pptx

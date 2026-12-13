@@ -2,6 +2,7 @@ import { dateLabel } from '../time.js';
 import { GOODS } from './matching.js';
 import { UPI_RE, RE, EXPENSE_CATS, EXPENSE_HINT, SNACKS, COUNT } from './patterns.js';
 import { findCustomer, findProduct, PRONOUN, resolvePerson } from './entities.js';
+import { normalize } from './normalize.js';
 import { findDate } from './dates.js';
 import { productSpan } from './items.js';
 import { classifyNumbers, pickAmount } from './clauses.js';
@@ -10,7 +11,9 @@ import { issue } from './issues.js';
 export function parseClause(tokens, env, today, ctx, { forceType } = {}) {
   const text = tokens.join(' ');
   const { money, qty, loose } = classifyNumbers(tokens);
-  let product = findProduct(tokens, env.products);
+  // "Suresh ne udhaar liya": a customer's own name is never a near miss for "Sarson".
+  const named = findCustomer(tokens, env.customers, { allowNew: false });
+  let product = findProduct(tokens, env.products, named.status === 'matched' ? new Set(normalize(named.name).tokens) : null);
   // "4 doodh 130 ka", "haldi 12 diya 360 mein": with another number to be the price, the bare
   // number touching the item is how many. Alone ("Maggi 14") it stays the price.
   if (product && !qty.length && money.length + loose.length >= 2) {

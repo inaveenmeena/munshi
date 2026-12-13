@@ -154,3 +154,23 @@ test('overpayment conflicts expose the current advance and accept one idempotent
   assert.equal((await call('/api/transactions', approved)).status, 201);
   assert.equal((await call('/api/transactions', entry)).body.duplicate, true);
 });
+
+test('live demo writes reach its own sample shop, never the book', async () => {
+  const tour = async (p, body, id = 'tourtest0001') => {
+    const res = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-munshi-tour': id }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  const count = async () => (await call('/api/transactions?limit=20000')).body.length;
+  const n0 = await count();
+  const ramesh = (await tour('/api/customers')).body.find((c) => c.name === 'Ramesh Sharma');
+  const saved = await tour('/api/transactions', { request_id: 'req_tour_0001', type: 'credit_sale', amount: 150, customer_id: ramesh.id, source: 'voice' });
+  assert.equal(saved.status, 201);
+  assert.equal(saved.body.customer.balance_paise, ramesh.balance_paise + 15000);
+  assert.equal(await count(), n0); // the book is untouched
+  const again = (await tour('/api/customers')).body.find((c) => c.id === ramesh.id);
+  assert.equal(again.balance_paise, ramesh.balance_paise + 15000); // the same tour keeps its entries
+  const other = (await tour('/api/customers', null, 'tourtest0002')).body.find((c) => c.name === 'Ramesh Sharma');
+  assert.equal(other.balance_paise, ramesh.balance_paise); // another tour starts clean
+  assert.equal((await tour('/api/demo', { on: false })).status, 400); // cannot clear anything
+  assert.equal((await tour('/api/customers', null, 'BAD id')).status, 400);
+});

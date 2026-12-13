@@ -141,6 +141,7 @@ export const STR = {
   sound: s('आवाज़ में जवाब', 'Awaaz mein jawab', 'Spoken replies', 'குரல் பதில்'),
   whatsLive: s('क्या चालू है', 'Kya chaalu hai', "What's live", 'என்ன இயங்குகிறது'),
   demo: s('डेमो वाक्य', 'Demo vaakya', 'Demo phrases', 'டெமோ'),
+  demoNoWhatsapp: s('डेमो में WhatsApp नहीं खुलता', 'Demo mein WhatsApp nahi khulta', 'WhatsApp stays closed in the demo', 'டெமோவில் WhatsApp திறக்காது'),
   demoNote: s('ये नमूना वाक्य हैं, असली आवाज़ नहीं। हर एंट्री तुरंत लिखी जाती है, Undo एक टैप दूर।', 'Yeh sample sentences hain, asli awaaz nahi. Har entry turant likhi jaati hai, Undo ek tap door.', 'Sample sentences instead of live speech. Each entry saves at once, with Undo one tap away.', 'இவை மாதிரி வாக்கியங்கள்.'),
   amount: s('रकम (₹)', 'Rakam (₹)', 'Amount (₹)', 'தொகை (₹)'),
   customer: s('ग्राहक', 'Grahak', 'Customer', 'வாடிக்கையாளர்'),

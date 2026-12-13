@@ -1,61 +1,140 @@
-# MUNSHI — मुंशी
+# MUNSHI · मुंशी
 
 **A voice-first digital munim for India's kirana shops.**
 Small Business track · Scaler × Wispr Flow: *India Runs on Voice*
 
-A shopkeeper taps the mic and says *"Ramesh ne ₹500 ka samaan udhaar liya"*. Munshi builds a bill or records a clear entry. For "Ramesh 500" it asks whether Ramesh borrowed or repaid the money. Later they ask *"Sabse zyada udhaar kiska hai?"* and hear the answer, computed from their own ledger.
+The shopkeeper taps the mic and talks the way they already talk at the counter: *"do kilo cheeni aur teen Maggi … aur ek Parle-G bhi … Ramesh ke khate mein likh do"*. Munshi builds the bill as they speak, puts it on Ramesh's khata, and later answers *"Sabse zyada udhaar kiska hai?"* from the shop's own ledger.
 
-[Download the PowerPoint](./Munshi.pptx) · [Jump to the Hinglish demo](#hinglish-demo)
+<p align="center">
+  <img src="docs/screenshots/voice-live.jpg" width="240" alt="Munshi hearing a sale and building the bill live">
+  <img src="docs/screenshots/voice-udhaar.jpg" width="240" alt="The same bill moved to Ramesh Sharma's udhaar by voice">
+  <img src="docs/screenshots/home.jpg" width="240" alt="Home: today's sales with the cash, UPI and udhaar split">
+</p>
 
-Run this branch on localhost for the presentation. Use a fictional shop. The optional hosted version may run a different revision.
+- **Speak, don't type.** Hindi, Hinglish and simple English, with Indian number words (*saade chaar hazaar*, *dedh sau*).
+- **Trustworthy by design.** Rules check everything a model proposes. An unclear amount, name or direction gets one short question before anything is saved.
+- **Runs with no keys.** The full ledger works offline on Samajh, the built-in rules engine. Sarvam and Claude make it better but are optional.
 
 ---
 
-## Quick start
+## Contents
+
+[Run it](#run-it-locally) · [Live demo](#live-demo) · [Screens](#screens) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Accounting rules](#accounting-rules) · [Quality](#quality-checks) · [Configuration](#configuration) · [Layout](#project-layout)
+
+---
+
+## Run it locally
 
 ```bash
 docker compose up --build
 # open http://localhost:3000
 ```
 
-No API keys or `.env` needed: the app starts, shows its main screen, and the full ledger works on Samajh, the built-in rules engine. Features that need a key say so in Settings ("key not set"). A GitHub Action runs this exact check on every push.
+No API keys or `.env` needed. A fresh book opens on a fictional sample shop with six weeks of entries. A GitHub Action checks this no-key start on every push.
 
-To use live Sarvam speech and Claude, copy `.env.example` to `.env` and fill in the keys.
-
-### Without Docker
-
-Requires **Node.js 22.13+** (uses the built-in `node:sqlite`).
+**Without Docker** (Node.js 22.13+, uses the built-in `node:sqlite`):
 
 ```bash
 npm ci
-npm run build        # builds the React app (web/) into dist/
-npm start            # http://localhost:3000
-npm test             # Tests for ledger rules, Hindi/Hinglish parsing, AI checker, HTTP API
-npm run dev:web      # optional: live-reload UI on :5173, proxies /api to :3000
+npm run build    # React app → dist/
+npm start        # http://localhost:3000
 ```
 
-Use localhost or HTTPS for microphone access. Browser recognition can require a network connection. If the mic fails, choose **Likhein** or use the text field.
+For a clean rehearsal shop, point at a new database file: `MUNSHI_DB_PATH=./data/rehearsal.db npm start`.
 
-## Hinglish demo
+To use Sarvam speech and Claude, copy `.env.example` to `.env` and add the keys. The mic needs `localhost` or HTTPS. If it is blocked, tap **Likhein** and type.
 
-**Hands-free walkthrough** — Open **Settings → Live demo**. Eight labelled sample phrases run automatically through the read-only Samajh preview. Pause, step through or replay. The mic stays off. Sample transactions never affect the balances shown in later steps.
+---
 
-**Interactive rehearsal** — Use the seeded shop. Saving a bill changes that shop. For a fresh rehearsal, start with a new database path such as `MUNSHI_DB_PATH=./data/rehearsal.db npm start`.
+## Live demo
 
-| Say | What to look for |
+Open **Settings → Live demo**. Munshi plays one shop day through the real app, on the real screens, in about a minute:
+
+| | Step | What you see |
+|---|---|---|
+| 1 | Open the shop | Home with today's sales |
+| 2 | Make a sale | *"do kilo cheeni aur teen Maggi"* is heard word by word, and the bill fills in |
+| 3 | Add something missed | *"aur ek Parle-G bhi"* adds a line: ₹144 |
+| 4 | Put it on udhaar | *"Ramesh ke khate mein likh do"* moves the bill to Ramesh's khata, then saves it |
+| 5 | Show the khata | The Khata tab, then Ramesh's page with the new bill |
+| 6 | Take a payment | *"Ramesh ne sau rupaye wapas diye"*: ₹100 received, ₹74 left |
+| 7 | Show the stock | Maal, with what runs out soon |
+| 8 | Order from a supplier | The order list goes to Gupta Wholesale |
+
+The demo never touches your book. Its sentences are scripted (no mic), and its saves go to a private copy of the sample shop held in server memory for that run. WhatsApp stays closed. A thin line at the top shows progress. **Tap anywhere to stop.**
+
+**Try it yourself.** Tap the mic (or **Settings → Demo vaakya** to tap sentences instead of speaking). On a fresh sample shop:
+
+| Say | What happens |
 | --- | --- |
-| Ramesh ko paanch sau udhaar diya | Review the ₹500 credit bill and choose **Bill likhein**. |
-| Ramesh kitna baaki hai? | Open his Khata from the answer. His previous balance counts too. |
-| Ramesh ne do sau wapas diye | Check the ₹200 repayment and updated balance. |
-| Ramesh paanch sau | Munshi asks which way the money moved. Cancel to leave the ledger unchanged. |
-| Do kilo cheeni nabbe rupaye cash | Review two kilos at ₹45 each and save the ₹90 sale. |
-| Aaj kitni bikri hui? | Check the payment split and open the entries. Repayments are separate from sales. |
-| Bijli ka bill baarah sau | Check the ₹1,200 expense in recent entries. |
-| Maggi ke bees packet aaye | Open Maal and check the added quantity. |
+| Ramesh ko paanch sau udhaar diya | A ₹500 udhaar bill for review. **Bill likhein** saves it. |
+| Ramesh kitna baaki hai? | His balance, spoken and shown, with a link to his khata |
+| Ramesh ne do sau wapas diye | ₹200 repayment, balance updated |
+| Ramesh paanch sau | Munshi asks *"Udhaar diya ya paise wapas aaye?"*. Cancel leaves the ledger unchanged. |
+| Suresh ne udhaar liya | Munshi asks *"Kitne rupaye?"*: no amount was said |
+| Aaj kitni bikri hui? | Today's total with the cash, UPI and udhaar split |
+| Maggi ke bees packet aaye | Stock goes up by 20 on Maal |
 
-For a quick editing walkthrough, open **Settings → Demo bill**. The draft stays unsaved until you confirm it.
+---
 
-**Local verification** — 185 automated checks passed. The eight phrases above were exercised through typed input at 390×844 with fictional data. Real shop noise, provider latency, and voice accuracy still need field testing.
+## Screens
+
+<table>
+  <tr>
+    <th>Live bill</th><th>Missed item added</th><th>Moved to udhaar</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/voice-live.jpg" width="230" alt="Live hearing"></td>
+    <td><img src="docs/screenshots/voice-bill.jpg" width="230" alt="Bill with three items"></td>
+    <td><img src="docs/screenshots/voice-udhaar.jpg" width="230" alt="Udhaar bill for Ramesh Sharma"></td>
+  </tr>
+  <tr>
+    <td>Words appear as they are heard, and rows fill in before the sentence ends.</td>
+    <td>"Aur ek Parle-G bhi" adds a line at its learned price. Every row can be edited with a tap.</td>
+    <td>"Ramesh ke khate mein likh do" switches the bill to udhaar for that customer.</td>
+  </tr>
+  <tr>
+    <th>One question, not a guess</th><th>Khata</th><th>Customer page</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/clarify.jpg" width="230" alt="Munshi asks for the amount"></td>
+    <td><img src="docs/screenshots/khata.jpg" width="230" alt="Khata: who owes what, by age"></td>
+    <td><img src="docs/screenshots/customer.jpg" width="230" alt="Ramesh Sharma's khata"></td>
+  </tr>
+  <tr>
+    <td>No amount heard, so nothing is saved until the shopkeeper answers.</td>
+    <td>Total owed, split by how old the udhaar is, with WhatsApp reminders.</td>
+    <td>Balance and every bill and payment, newest first.</td>
+  </tr>
+  <tr>
+    <th>Maal</th><th>What to order</th><th>Send to a supplier</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/maal.jpg" width="230" alt="Maal: stock that runs out soon"></td>
+    <td><img src="docs/screenshots/order.jpg" width="230" alt="Order list from the sales rate"></td>
+    <td><img src="docs/screenshots/order-supplier.jpg" width="230" alt="Pick a supplier"></td>
+  </tr>
+  <tr>
+    <td>Days left for each item, worked out from how fast it sells.</td>
+    <td>Quantities suggested for a week of sales. Change any of them.</td>
+    <td>The list opens in WhatsApp, ready to send.</td>
+  </tr>
+  <tr>
+    <th>Home</th><th>Hisaab</th><th></th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/home.jpg" width="230" alt="Home"></td>
+    <td><img src="docs/screenshots/hisaab.jpg" width="230" alt="Hisaab: day, week and month reports"></td>
+    <td></td>
+  </tr>
+  <tr>
+    <td>Today against the same day last week, and what is owed and running low.</td>
+    <td>Day, week and month, hour by hour, with cash actually in hand.</td>
+    <td></td>
+  </tr>
+</table>
+
+Screenshots are from the fictional sample shop at 390×844.
 
 ---
 
@@ -63,39 +142,39 @@ For a quick editing walkthrough, open **Settings → Demo bill**. The draft stay
 
 | | |
 |---|---|
-| **Speak entries** | Hindi, Hinglish and simple English, including Indian number words (*saade chaar hazaar* = 4,500, *dedh sau* = 150) and two entries in one sentence. |
+| **Voice bills** | Items, quantities and prices as they are spoken. Add, remove or change a line by voice (*"Maggi chaar kar do"*) or by tap. |
 | **Five entry types** | Cash sale, udhaar (credit sale), vasooli (repayment), kharcha (expense, by category), maal kharid (stock purchase). |
-| **Save flow** | Clear standalone entries save immediately with Undo. Open bills wait for review. Risky entries ask for clarification. |
-| **Clarifications** | Missing amount, two customers with one name (*"Suresh — doodh wale ya Patel?"*), cash-or-udhaar unclear, new customer. |
-| **Ask questions** | Today's sales, vs yesterday, a customer's balance, who owes most, debtors list, collections, biggest expense, stock of an item, cash in hand. |
-| **Khata & hisaab** | Per-customer balance and history, daily close, 7-day chart, expense breakdown, low stock. |
-| **Recovery** | Reversals preserve history. Request IDs protect retries. If an entry cannot reach the server, it can wait in browser storage. Rejected entries stay on that phone for manual retry. Clearing browser data loses unsynced entries. |
-| **Four languages** | हिंदी, Hinglish, English, தமிழ். Installable as a PWA. |
+| **Save flow** | Clear standalone entries save at once with Undo. Bills wait for **Bill likhein**. Risky entries ask first. |
+| **Clarifications** | Missing amount, udhaar or repayment unclear, two customers with one name, a new customer, an unusual amount, a repayment larger than what is owed. |
+| **Questions** | Today's sales, compared with last week, a customer's balance, who owes most, collections, biggest expense, stock of an item, cash in hand. |
+| **Khata and hisaab** | Customer balances and history, WhatsApp reminders with a UPI link, day close, reports by day, week and month. |
+| **Maal and suppliers** | Stock by voice (*"Maggi ke bees packet aaye"*), days-left forecast, order lists to suppliers, supplier dues. |
+| **Recovery** | Reversals keep history. Request IDs make retries safe. Offline entries wait on the phone and retry with the same ID. |
+| **Languages** | हिंदी, Hinglish, English and தமிழ். Installable as a PWA. |
 
 ---
 
 ## How it works
 
 ```
-mic ──► speech-to-text ──► understand ──► bill review or risk check ──► ledger (SQLite)
-          Sarvam saaras:v4     rules engine        + Munshi reads it back
-          or browser speech    + Claude Haiku      Sarvam bulbul:v4-flash
+mic ──► speech-to-text ──► Samajh (rules) ──► safety checks ──► bill review ──► ledger (SQLite)
+        Sarvam saaras:v4     + Claude Haiku      amount heard?                    + spoken reply
+        or browser speech      (optional)        customer exists?                Sarvam bulbul:v4
 ```
 
-- **Understanding.** Samajh, the rules engine (`server/nlu/`), reads every sentence. If it is certain (amount heard, known customer, nothing ambiguous), the slip appears at once. Clear customer balances and sales questions use SQL directly. Other questions and unclear entries can go to **Claude Haiku** with strict tool schemas and read-only ledger tools. A checker then confirms that every amount was actually heard and every customer exists. If Claude is unavailable, the rules answer alone.
-- **Demo scope.** Anyone with access to this single-shop server can read and change the same book. Use fictional data only.
-- **Ledger.** All money maths is plain SQL on integer paise. No number on screen comes from an LLM.
-- **Voice.** Replies stream from Sarvam as MP3 in Munshi's voice (`vipul_hi_social`, pace 1.15). Without a key, the browser's own voice is used.
-- **Live bill.** Audio captured during connection setup is buffered. Interim text builds a provisional bill. Shorter fragments cannot remove preview rows. The final interpretation replaces the preview before review.
+- **Samajh** (`server/nlu/`) reads every sentence. When it is certain (amount heard, known customer, nothing ambiguous), the bill appears at once.
+- **Claude Haiku** (optional) handles unusual phrasing. It uses strict tool schemas and read-only ledger tools. It only proposes, and a checker confirms that every amount was actually heard and every customer exists.
+- **No number on screen comes from a model.** All money maths is plain SQL on integer paise.
+- **Voice.** By default Sarvam streams speech in codemix mode (English words like *PhonePe* stay in Latin script), with RNNoise on the raw mic and a short grace period after Stop. Shop customer and item names are sent as hints. Without a key, the browser's own recognition and voice are used.
 
 | Capability | With keys | Without keys |
 |---|---|---|
-| Speech-to-text | Sarvam `saaras:v4` (Hindi + regional languages) | Browser speech recognition (Chrome, Edge, Android) |
-| Understanding | Rules + Claude Haiku | Rules only |
+| Speech-to-text | Sarvam `saaras:v4` streaming | Browser speech recognition (Chrome, Edge, Android) |
+| Understanding | Samajh + Claude Haiku | Samajh only |
 | Spoken replies | Sarvam `bulbul:v4-flash` | Browser speech synthesis |
-| Ledger, reports | Always local | Always local |
+| Ledger and reports | Local SQLite | Local SQLite |
 
-**Privacy.** A fresh demo book uses synthetic activity. With provider keys, audio may go to Sarvam and relevant text and ledger context may go to Claude. Browser speech services may also process audio remotely. Obtain permission before recording. Only the ledger is local by design.
+**Privacy.** With provider keys, audio goes to Sarvam and relevant text and ledger context may go to Claude. Browser speech services may also process audio remotely. Munshi keeps no recordings. Ask permission before recording anyone.
 
 ---
 
@@ -104,35 +183,52 @@ mic ──► speech-to-text ──► understand ──► bill review or risk 
 Defined in `server/ledger.js`:
 
 - **Cash sale:** sales ↑, cash in ↑.
-- **Udhaar (credit sale):** sales ↑, customer balance ↑, **no cash**.
-- **Vasooli (repayment):** customer balance ↓, cash in ↑, **not a sale**.
-- **Expense / stock purchase:** tracked separately from sales.
-- **Reversal / correction:** adds a linked row and keeps the original, so history is never lost.
-- **Idempotent:** each save carries a unique `request_id`.
+- **Udhaar:** sales ↑, customer balance ↑, **no cash**.
+- **Vasooli:** customer balance ↓, cash in ↑, **not a sale**. Paying more than is owed needs one confirmation of the advance.
+- **Expense and stock purchase:** tracked separately from sales.
+- **Reversal and correction:** add a linked row and keep the original. Nothing is ever deleted.
+- **Idempotent:** every save carries a `request_id`, so a retry never counts twice.
 - Amounts are integer paise. Dates are IST business days. Future dates and amounts over ₹1 crore are rejected.
 - **No profit figure:** cost of goods isn't recorded, so Munshi says *sales ≠ cash ≠ profit*.
 
 ---
 
+## Quality checks
+
+```bash
+npm test               # builds the app, then the full node:test suite
+npm run synth:counter  # 62 counter scenarios: correct saves and expected holds, 0 unsafe
+npm run synth:fresh    # handwritten Hinglish phrases
+npm run synth:stress   # thousands of fillers, stutters, digits-as-words and spelling variants
+npm run synth:score    # 2,055 synthetic transcripts: exact reads and silent-wrong saves
+```
+
+The test suite covers the ledger, Hindi and Hinglish parsing, the model checker, the HTTP API, offline retries and the live demo's isolation. On the synthetic sets there are no silent wrong saves. When Samajh is unsure, it asks. These are text tests. Real shop noise and accuracy on real phones still need field testing.
+
+**Voice Lab** (`MUNSHI_VOICE_LAB=1`, then open `/voice-lab`) is a read-only page for comparing speech pipelines in a noisy room. It scores what was heard, what Samajh understood, and how fast. It never saves and keeps no audio.
+
+---
+
 ## Configuration
 
-Every variable is optional (see `.env.example`). Keys stay on the server; the browser only calls `/api/*`.
+Every variable is optional (see `.env.example`). Keys stay on the server. The browser only calls `/api/*`.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `SARVAM_API_KEY` | — | Live speech-to-text and Munshi's voice |
-| `ANTHROPIC_API_KEY` | — | Claude Haiku for questions and unclear entries |
+| `ANTHROPIC_API_KEY` | — | Claude Haiku for unusual phrasing and questions |
 | `MUNSHI_LLM_MODEL` | `claude-haiku-5-5` | Claude model |
-| `SARVAM_STT_MODEL` · `SARVAM_STT_MODE` | `saaras:v4` · `transcribe` | Speech-to-text |
+| `SARVAM_STT_MODEL` · `SARVAM_STT_MODE` | `saaras:v4` · `transcribe` | Speech-to-text for uploaded audio |
 | `SARVAM_TTS_MODEL` · `SARVAM_TTS_SPEAKER` | `bulbul:v4-flash` · `vipul_hi_social` | Munshi's voice |
 | `SARVAM_TTS_PACE` · `SARVAM_TTS_PITCH` | `1.15` · `0` | Voice speed (0.5–2.0) and pitch (−0.5–0.5) |
 | `PORT` | `3000` | HTTP port |
 | `MUNSHI_DB_PATH` | `./data/munshi.db` | SQLite file (Docker keeps it in the `munshi-data` volume) |
-| `MUNSHI_SEED_SAMPLE` | `true` | Fill the demo shop (six weeks of entries) the first time the book is created |
-| `MUNSHI_ALLOW_RESET` | `true` | "Reset demo data" in Settings. Set `false` on a public link |
+| `MUNSHI_SEED_SAMPLE` | `true` | Fill the sample shop the first time a book is created |
+| `MUNSHI_ALLOW_RESET` | `true` | Demo data switch in Settings. Set `false` on any shared link |
 | `MUNSHI_RATE_LIMIT_PER_MIN` | `30` | Per-visitor limit on paid routes (Claude, Sarvam) |
-| `MUNSHI_DAILY_PAID_CALLS` | `3000` | Whole-server daily cap on paid routes; after it, typing still works |
-| `MUNSHI_TRUSTED_PROXIES` | `0` | Reverse proxies in front (Render: `1`), so the per-visitor limit reads the real address from `X-Forwarded-For` |
+| `MUNSHI_DAILY_PAID_CALLS` | `3000` | Whole-server daily cap on paid routes. After it, typing still works |
+| `MUNSHI_TRUSTED_PROXIES` | `0` | Reverse proxies in front, so the per-visitor limit reads `X-Forwarded-For` |
+| `MUNSHI_VOICE_LAB` | — | `1` turns on the `/voice-lab` test page |
 
 ---
 
@@ -140,20 +236,24 @@ Every variable is optional (see `.env.example`). Keys stay on the server; the br
 
 ```
 server/
-  index.js          HTTP server + JSON API (no framework)
-  ledger.js         accounting rules, reversals, reports (source of truth)
-  db.js             SQLite schema + labelled sample data
-  nlu/              Samajh: Devanagari→Roman, Indian number words, intents & entities
-  understand.js     rules first, Claude Haiku when needed, live balances
-  brain.js          Claude Haiku tools + the checker for its proposals
-  answers.js        question → answer (hi / Hinglish / en) from ledger queries
-  speech.js         Sarvam speech-to-text and streaming voice
-web/                React + Vite PWA (screens, sheets, onboarding, Munshi mascot)
-assets/             Munshi source drawing (scripts/make-mascot.py builds icons)
-test/               node:test suites
-DESIGN.md           design system (Kora Studio)
+  index.js        HTTP server + JSON API (no framework), live-demo sandbox
+  ledger.js       accounting rules, reversals, reports: the source of truth
+  nlu/            Samajh: transliteration, Indian number words, items, customers, bills, questions
+  understand.js   rules first, Claude when needed, risk checks
+  brain.js        Claude tools and the checker for its proposals
+  answers.js      question → answer (Hindi / Hinglish / English) from SQL
+  speech.js       Sarvam speech-to-text and voice; stream.js for live speech
+web/src/
+  voice/          microphone, live bill, saves, offline queue
+  talk/           voice screens: listening, bill, review, done
+  screens/        Home, Khata, Maal, Hisaab, orders, suppliers, settings, live demo
+  sheets/         forms and pickers
+  voice-lab/      the Voice Lab test page
+scripts/synth/    synthetic and stress test sets for Samajh
+test/             node:test suites
+docs/screenshots/ the images in this README
 ```
 
 ---
 
-No secrets, private customer data or real shop records are in this repository. All sample names are fictional.
+No secrets, private customer data or real shop records are in this repository. All names and numbers are fictional.

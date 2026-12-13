@@ -147,18 +147,27 @@ test('browser alternatives cannot override cancellation, denial, direction or a 
   db.close();
 });
 
-import { demoSteps, demoResult } from '../web/src/screens/demoSteps.js';
+import * as Ledger from '../server/ledger.js';
+import { billLine, blockers } from '../web/src/saveSafety.js';
 
-test('automatic tour uses real Samajh results without changing the shop', async t => {
+// The sentences web/src/screens/LiveTour.jsx "hears", in order, on the sample shop.
+test('live demo sentences build the bill, move it to Ramesh, and take a payment without a question', async t => {
   const db = openDb(':memory:', { seed: false });
   t.after(() => db.close());
   fillDemo(db);
-  const changes = () => db.prepare('SELECT total_changes() AS n').get().n;
-  const before = changes();
-  for (const step of demoSteps) {
-    const r = await understandBest(db, { text: step.phrase, context: {}, useLlm: false });
-    assert.ok(demoResult(step, r), step.title);
-    assert.equal(demoResult(step, { kind: 'unknown' }), null);
-  }
-  assert.equal(changes(), before);
+  const say = (text, context = {}) => understandBest(db, { text, context, useLlm: false });
+  const sale = await say('do kilo cheeni aur teen Maggi');
+  assert.ok(sale.proposals.every(billLine));
+  const lines = [{ id: 'a', name: 'Cheeni (Sugar)' }, { id: 'b', name: 'Maggi' }];
+  const missed = await say('aur ek Parle-G bhi', { bill: true, billLines: lines });
+  assert.equal(missed.proposals[0].amount, 10);
+  const khata = await say('Ramesh ke khate mein likh do', { bill: true, billLines: lines });
+  assert.equal(khata.kind, 'bill_mode');
+  assert.equal(khata.customer.name, 'Ramesh Sharma');
+  Ledger.createTransaction(db, { request_id: 'req_tour_bill', type: 'credit_sale', amount: 144, customer_id: khata.customer.id, source: 'voice' });
+  const pay = await say('Ramesh ne sau rupaye wapas diye');
+  assert.equal(pay.proposals[0].type, 'collection');
+  assert.equal(pay.proposals[0].amount, 100);
+  assert.deepEqual(blockers(pay.proposals[0]), []);
+  assert.ok(!pay.proposals[0].issues.some(i => i.blocking));
 });

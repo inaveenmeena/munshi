@@ -62,7 +62,8 @@ export function findCustomer(tokens, customers, { allowNew = true } = {}) {
   return { status: 'missing' };
 }
 
-export function findProduct(tokens, products) {
+/** `names`: words of a customer heard in the same sentence, never read as a misheard item. */
+export function findProduct(tokens, products, names = null) {
   const text = ' ' + tokens.join(' ') + ' ';
   for (const p of products) {
     const keys = [p.name, ...(p.aliases || [])].map((a) => skeleton(transliterate(a)));
@@ -77,7 +78,7 @@ export function findProduct(tokens, products) {
   // long words only, and only when a single item fits
   const hits = new Map();
   for (const t of tokens) {
-    if (t.length < 5 || GOODS.has(t) || NOT_NAMES.has(t) || t in UNITS || /\d/.test(t) || wordValue(t) != null) continue;
+    if (t.length < 5 || GOODS.has(t) || NOT_NAMES.has(t) || names?.has(t) || t in UNITS || /\d/.test(t) || wordValue(t) != null) continue;
     const ct = consonants(t);
     if (ct.length < 3) continue;
     for (const p of products) {

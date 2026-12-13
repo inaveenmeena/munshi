@@ -55,7 +55,7 @@ export function createTurns({ muted, screen, go, bump, talk, feed, session, save
   function route(r, text, source) {
     if (r.edits?.length) applyEdits(r.edits, text);
     if (r.kind === 'bill_mode') {
-      editBill(b => { b.mode = r.mode; b.modeSaid = true; b.customer = null; });
+      editBill(b => { b.mode = r.mode; b.modeSaid = true; b.customer = r.customer || null; });
       return;
     }
     if (r.kind === 'bill_edit') { if (!muted) tick(); bump(); return; }

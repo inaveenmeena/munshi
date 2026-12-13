@@ -41,10 +41,15 @@ export class ApiError extends Error {
   constructor(message, { code, network = false, status } = {}) { super(message); this.code = code; this.network = network; this.status = status; }
 }
 
+/** Settings → Live demo: while `id` is set every request goes to the server's private sample shop,
+ *  and `say` is what the scripted microphone "hears" next. */
+export const tour = { id: null, say: null };
+
 export async function api(path, { method = 'GET', body, confirmAdvance } = {}) {
   let res;
+  const headers = { ...(body ? { 'content-type': 'application/json' } : {}), ...(tour.id ? { 'x-munshi-tour': tour.id } : {}) };
   try {
-    res = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   } catch {
     throw new ApiError('No connection', { network: true });
   }
@@ -65,6 +70,7 @@ export async function api(path, { method = 'GET', body, confirmAdvance } = {}) {
 const QKEY = 'queue';
 export const queued = () => store.get(QKEY, []);
 export function enqueue(item) {
+  if (tour.id) return false; // a demo entry must never wait to reach the real book
   try {
     const items = JSON.parse(localStorage.getItem('munshi.' + QKEY) ?? '[]');
     return store.set(QKEY, [...items.filter(q => q.body.request_id !== item.body.request_id), item]);
@@ -74,6 +80,7 @@ export function enqueue(item) {
 // Transient failures retry automatically. Keep refusals for an explicit retry.
 export async function flushQueue({ retry = false, confirmAdvance } = {}) {
   const saved = [], failed = [];
+  if (tour.id) return { saved, failed, pending: queued().length }; // queued entries belong to the real book
   for (const it of queued()) {
     if (it.rejected && !retry) continue;
     try {

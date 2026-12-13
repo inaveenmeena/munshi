@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { openDb } from './db.js';
 import { clearBook, fillDemo, hasDemo } from './demoData.js';
 import * as L from './ledger.js';
@@ -26,10 +27,31 @@ const ALLOW_RESET = process.env.MUNSHI_ALLOW_RESET !== 'false';
 
 const DB_FILE = process.env.MUNSHI_DB_PATH || path.resolve(here, '../data/munshi.db');
 const freshBook = !fs.existsSync(DB_FILE);
-export const db = openDb(DB_FILE, { seed: false });
+const book = openDb(DB_FILE, { seed: false });
 // A brand-new book opens on the full demo shop (six weeks, today up to now), so a fresh
 // public link is ready to present. A book that already exists is never touched.
-if (freshBook && process.env.MUNSHI_SEED_SAMPLE !== 'false') fillDemo(db);
+if (freshBook && process.env.MUNSHI_SEED_SAMPLE !== 'false') fillDemo(book);
+
+// Settings → Live demo plays real entries. Its requests carry x-munshi-tour and reach a private
+// sample shop kept in memory, never this book. At most four at once, each dropped after 20 idle minutes.
+const scope = new AsyncLocalStorage();
+export const db = new Proxy(book, {
+  get(target, key) { const d = scope.getStore() || target; const v = d[key]; return typeof v === 'function' ? v.bind(d) : v; },
+});
+const tours = new Map();
+function tourBook(id) {
+  let t = tours.get(id);
+  if (!t) {
+    if (tours.size >= 4) { const [oldest] = [...tours].sort((a, b) => a[1].at - b[1].at)[0]; tours.get(oldest).db.close(); tours.delete(oldest); }
+    const sample = openDb(':memory:', { seed: false });
+    fillDemo(sample);
+    t = { db: sample, at: 0 };
+    tours.set(id, t);
+  }
+  t.at = Date.now();
+  return t.db;
+}
+setInterval(() => { for (const [id, t] of tours) if (Date.now() - t.at > 20 * 60_000) { t.db.close(); tours.delete(id); } }, 60_000).unref();
 
 // ------------------------------------------------------------------ helpers
 
@@ -339,6 +361,17 @@ async function handle(req, res) {
   if (limited === 'daily') {
     return send(res, 429, { error: { code: 'daily_limit', message: 'Aaj ki awaaz ki limit poori. Type karke likhiye. (Daily voice limit reached — please type.)' } });
   }
+  const tour = req.headers['x-munshi-tour'];
+  if (tour) {
+    if (!/^[a-z0-9]{8,40}$/.test(tour) || ['/api/demo', '/api/stt'].includes(url.pathname)) {
+      return send(res, 400, { error: { code: 'tour', message: 'Not available in the live demo' } });
+    }
+    return scope.run(tourBook(tour), () => dispatch(req, res, url));
+  }
+  return dispatch(req, res, url);
+}
+
+async function dispatch(req, res, url) {
   for (const r of routes) {
     if (r.method !== req.method) continue;
     const m = r.re.exec(url.pathname);

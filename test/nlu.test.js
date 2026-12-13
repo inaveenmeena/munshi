@@ -650,3 +650,29 @@ test('number words after ₹, "for" and a count are prices, never the count', ()
   assert.deepEqual(read('Usha bought 1 eggs for saat on credit'), [7, 1]);
   assert.equal(parseUtterance('uske saath ka kaam', shop()).proposals?.length ?? 0, 0); // "with him"
 });
+
+test('"bhi" is never an item name or a price; a khata named on an open bill moves the bill there', () => {
+  const shop = buildEnv();
+  const p = parseUtterance('aur ek Parle-G bhi', { ...shop(), context: { bill: true } }).proposals?.[0];
+  assert.notEqual(p?.amount, 1); // was ₹1, saved on the bill without asking
+  assert.equal(p?.quantity ?? p?.items?.[0]?.quantity, 1);
+  const r = parseUtterance('Usha ke khate mein likh do', { ...shop(), context: { bill: true } });
+  assert.equal(r.kind, 'bill_mode');
+  assert.equal(r.mode, 'udhaar');
+  assert.match(r.customer.name, /Usha/);
+  // with no bill open it is still an udhaar entry that asks for the amount
+  assert.equal(parseUtterance('Usha ke khate mein likh do', shop()).kind, 'proposals');
+});
+
+import { fillDemo } from '../server/demoData.js';
+test('a customer named in the sentence is never read as a misheard item', () => {
+  const db = openDb(':memory:', { seed: false });
+  fillDemo(db); // has Suresh Patel and Sarson Tel
+  const env = { customers: L.listCustomers(db), products: L.listProducts(db) };
+  const p = parseUtterance('Suresh ne udhaar liya', env).proposals[0];
+  assert.equal(p.customer.name, 'Suresh Patel');
+  assert.equal(p.amount, null); // was ₹168 of Sarson Tel, saved without asking
+  assert.ok(p.issues.some((i) => i.code === 'amount_missing' && i.blocking));
+  assert.equal(parseUtterance('Suresh ne 200 ka sarson tel udhaar liya', env).proposals[0].product?.name, 'Sarson Tel (Oil)');
+  db.close();
+});

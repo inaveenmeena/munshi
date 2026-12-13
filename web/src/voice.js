@@ -6,6 +6,7 @@
 //  Output: Sarvam TTS via server when configured, else browser speechSynthesis.
 
 import { DEFAULT_FILTERS, micConstraints, buildChain } from './voice/filters.js';
+import { tour } from './lib.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -35,12 +36,23 @@ export const ENGINE_LABEL = {
 export function listen(engine, lang, cb, opts = {}) {
   const manual = !!opts.manual;
   const tailMs = opts.tailMs ?? STOP_TAIL_MS;
+  if (tour.say) { const words = tour.say; tour.say = null; return listenScripted(words, cb); }
   if (engine === 'browser') return listenBrowser(lang, cb, manual, tailMs, opts.alternatives ?? 3);
   // Tamil still goes through the upload path: it also needs an English rendering for the parser
   if (engine === 'sarvam') return lang === 'ta-IN' ? listenSarvam(lang, cb, manual) : listenStream(lang, cb, manual, tailMs, opts.filters || DEFAULT_FILTERS, opts.sarvam || SARVAM_DEFAULT);
   cb.onError('Live speech not available here. Please type, or use a Demo phrase.');
   cb.onEnd();
   return { stop() {}, abort() {} };
+}
+
+/** Live demo: "hear" a set sentence word by word, as a real recognizer streams it, with no mic. */
+function listenScripted(text, cb) {
+  const words = text.split(' ');
+  let n = 0, timer, done = false;
+  const end = (final) => { if (done) return; done = true; clearTimeout(timer); if (final) cb.onFinal({ text, engine: 'demo' }); cb.onEnd(); };
+  const next = () => { n += 1; cb.onInterim(words.slice(0, n).join(' ')); timer = setTimeout(n < words.length ? next : () => end(true), n < words.length ? 260 : 600); };
+  timer = setTimeout(next, 500);
+  return { stop() { end(true); }, abort() { end(false); } };
 }
 
 // How long a pause ends the turn. People pause mid-bill to look at the shelf or count, and a

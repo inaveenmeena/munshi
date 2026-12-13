@@ -3,6 +3,7 @@ import { istDate } from '../time.js';
 import { normalize } from './normalize.js';
 import { UPI_WORDS, CASH_WORDS, UPI_RE, RE, BILL_TYPES } from './patterns.js';
 import { RATE_LINK, rateSpans } from './items.js';
+import { findCustomer } from './entities.js';
 import { splitClauses } from './clauses.js';
 import { stockTalk } from './stock.js';
 import { itemSale, parseBill } from './bill.js';
@@ -42,6 +43,8 @@ const repeatEntry = { kind: 'clarify', text: {
 export function parseUtterance(rawText, env) {
   const today = env.today || istDate();
   let { text, tokens, devanagari } = normalize(rawText);
+  // "ek Parle-G bhi": "bhi" (also) is not part of an item name. Bill edits read it before this.
+  if (tokens.includes('bhi')) { tokens = tokens.filter((t) => t !== 'bhi'); text = tokens.join(' '); }
   const base = { raw: rawText, normalized: text, script: devanagari ? 'devanagari' : 'latin' };
   const stop = negatedAction(text);
   if (stop) return { ...base, ...stop };
@@ -62,6 +65,11 @@ export function parseUtterance(rawText, env) {
     }
     text = text.replace(paymentFix, mode);
     tokens = text.split(' ');
+  }
+  // An open bill and "Ramesh ke khate mein likh do", no amount: the whole bill goes on that khata.
+  if (ctx.bill && !ctx.pending && RE.udhar.test(text) && !findNumbers(tokens).length) {
+    const customer = findCustomer(tokens, env.customers, { allowNew: false });
+    if (customer.status === 'matched' && !customer.fuzzy) return { ...base, kind: 'bill_mode', mode: 'udhaar', customer };
   }
   // a bill is open on the counter screen: "ho gaya", "bas" (cleared as fillers) mean lodge it
   if (!tokens.length) return ctx.bill && rawText.trim() ? { ...base, kind: 'command', command: 'confirm' } : { ...base, kind: 'empty' };

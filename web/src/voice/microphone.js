@@ -1,5 +1,5 @@
 import { STR } from '../i18n.js';
-import { buzz } from '../lib.js';
+import { buzz, tour } from '../lib.js';
 import { listen, stopSpeaking } from '../voice.js';
 import { loadRnnoise } from './filters.js';
 
@@ -38,7 +38,7 @@ export function createMicrophone({ engine, bump, talk, speechLang, session, live
   }
   function startListening() {
     stopSpeaking();
-    if (engine === 'none') { beginTurn(); addBot(STR.noSpeech, { error: true }); speak(STR.noSpeech); return; }
+    if (engine === 'none' && !tour.say) { beginTurn(); addBot(STR.noSpeech, { error: true }); speak(STR.noSpeech); return; }
     beginTurn();
     setMic('listening');
     buzz(30);

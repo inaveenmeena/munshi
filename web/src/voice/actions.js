@@ -1,5 +1,5 @@
 import { STR, TYPE, tr } from '../i18n.js';
-import { api, enqueue, queued, inr, rid, buzz, billNo, editPayload } from '../lib.js';
+import { api, enqueue, queued, inr, rid, buzz, billNo, editPayload, tour } from '../lib.js';
 
 export function createActions({ lang, setSheet, bump, t, L, showToast, toastAdd, shopData }) {
   const { setOnline, setPendingSync, refresh } = shopData;
@@ -28,6 +28,7 @@ export function createActions({ lang, setSheet, bump, t, L, showToast, toastAdd,
   }
   /** WhatsApp straight to a saved number (91XXXXXXXXXX); with none, the phone's share sheet. */
   function whatsapp(phone, text) {
+    if (tour.id) return showToast(t('demoNoWhatsapp'));
     if (!phone) return share(text);
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   }

@@ -16,11 +16,11 @@ Kirana, medical and general-store owners aged 25–65 in Tier 2/3 Indian towns, 
 
 ## Product Purpose
 
-Munshi (मुंशी) is a voice-first digital munim. The shopkeeper says what happened ("Ramesh ne 500 ka samaan udhaar liya"); Munshi turns it into a structured ledger entry, asks for confirmation, saves it, and answers questions from the saved ledger ("aaj kitni bikri hui?", "sabse zyada udhaar kiska hai?"). Success: a shopkeeper runs daily accounts by talking and trusts the numbers.
+Munshi (मुंशी) is a voice-first digital munim. The shopkeeper says what happened ("Ramesh ne 500 ka samaan udhaar liya"); Munshi turns it into a structured ledger entry, clarifies risky entries, saves clear standalone entries immediately, and answers questions from the saved ledger ("aaj kitni bikri hui?", "sabse zyada udhaar kiska hai?"). Success: a shopkeeper runs daily accounts by talking and trusts the numbers.
 
 ## Positioning
 
-Speech is mapped into a real double-checked ledger: a language model proposes, deterministic code verifies (the amount must be heard, the customer must exist), the shopkeeper confirms, and only SQLite holds the truth. Works without any AI key on a rules engine.
+Speech is mapped into a real double-checked ledger: a language model proposes, deterministic code verifies (the amount must be heard, the customer must exist), the shopkeeper checks uncertain details, and only SQLite holds the truth. Works without any AI key on a rules engine.
 
 ## Operating Context
 
@@ -29,10 +29,10 @@ Busy shop counter, customers waiting, background noise, patchy internet. Recordi
 ## Capabilities and Constraints
 
 - Entry types: cash sale, credit sale (udhaar), collection (vasooli), expense, stock purchase; stock count/arrival.
-- Confirmation before every save; idempotent saves (request_id); reversal and correction keep an audit trail.
+- Review open bills and clarify risky entries before saving. Clear standalone entries save with Undo. idempotent saves (request_id); reversal and correction keep an audit trail.
 - Questions answered from SQL: sales, compare with yesterday, customer balance and activity, debtors, collections, expenses, stock.
 - Speech: browser speech recognition (no key) or Sarvam saaras:v4 (key). Understanding: rules (no key) or Claude Haiku 5.5 checked by rules (key).
-- No profit figure (no cost-of-goods data). Item-wise sales are not tracked.
+- No profit figure (no cost-of-goods data). Item-wise reports cover sales with recorded products.
 - Single shop, no login (prototype).
 
 ## Brand Commitments
@@ -44,7 +44,7 @@ Busy shop counter, customers waiting, background noise, patchy internet. Recordi
 
 ## Evidence on Hand
 
-Sample customers, stock and a week of entries are synthetic demo data, labelled "Sample" in the app. No real shops, testimonials, or usage numbers exist yet; pilot metrics in the README are targets, not results.
+Sample customers, stock and six weeks of entries are synthetic demo data, labelled "Sample" in the app. No real shops, testimonials, or usage numbers exist yet.
 
 ## Product Principles
 
