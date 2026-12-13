@@ -50,17 +50,16 @@ To use Sarvam speech and Claude, copy `.env.example` to `.env` and add the keys.
 
 ## Live demo
 
-Open **Settings → Live demo**. Munshi walks through the sample shop the way a shopkeeper would, on the real screens, in about a minute and a half. A finger dot shows each tap:
+Open **Settings → Live demo** for a two-minute guided tour of the real app on a sample shop. Each caption points at the real screen it explains, and Munshi reads it aloud:
 
-| | Step | What you see |
+| | Chapter | What you see |
 |---|---|---|
-| 1 | Look around | Home scrolls through today's sales, then Khata, back to Home, then Maal |
-| 2 | Make a sale | Tap the mic: *"do kilo cheeni aur teen Maggi"* fills the bill word by word |
-| 3 | Add something missed | *"aur ek Parle-G bhi"* adds a line, then **Bill likhein** saves ₹144 |
-| 4 | Check the numbers | Hisaab: the day hour by hour, cash, UPI and udhaar |
-| 5 | Ask Munshi | *"Sabse zyada udhaar kiska hai?"*, then *"Pichle hafte sabse zyada bikri kis din hui?"* |
+| 1 | Bolkar bill | *"do kilo cheeni aur teen Maggi"*, then *"aur ek Parle-G bhi"*, then *"Ramesh ke khate mein likh do"*: the bill builds as it is heard and is saved to Ramesh's udhaar |
+| 2 | Khata | Who owes what and for how long, then Ramesh's page, then *"Ramesh ne sau rupaye wapas diye"* |
+| 3 | Poochiye | *"Sabse zyada udhaar kiska hai?"* and *"Pichle hafte sabse zyada bikri kis din hui?"* |
+| 4 | Maal aur Hisaab | Stock that will run out, and the day hour by hour |
 
-The demo never touches your book. Its sentences are scripted (no mic), and its sale goes to a private copy of the sample shop held in server memory for that run. With a Sarvam key, Munshi answers in Vipul's voice. A thin line at the top shows progress. **Tap anywhere to stop.**
+The tour plays by itself. Pause, **Peeche**, **Aage** and close are always on the card; the arrow keys and Esc work too. A tap on the app pauses the tour. Its sentences are scripted (no mic), and everything it saves goes to a private copy of the sample shop in server memory, never to your book. With a Sarvam key, Munshi speaks in Vipul's voice.
 
 **Try it yourself.** Tap the mic (or **Settings → Demo vaakya** to tap sentences instead of speaking). On a fresh sample shop:
 

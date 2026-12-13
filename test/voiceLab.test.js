@@ -150,7 +150,7 @@ test('browser alternatives cannot override cancellation, denial, direction or a 
 import * as Ledger from '../server/ledger.js';
 import { billLine, blockers } from '../web/src/saveSafety.js';
 
-// The sentences web/src/screens/LiveTour.jsx "hears", in order, on the sample shop.
+// The sentences web/src/screens/GuidedTour.jsx "hears", in order, on the sample shop.
 test('live demo sentences build the bill, move it to Ramesh, and take a payment without a question', async t => {
   const db = openDb(':memory:', { seed: false });
   t.after(() => db.close());
@@ -170,4 +170,6 @@ test('live demo sentences build the bill, move it to Ramesh, and take a payment 
   assert.equal(pay.proposals[0].amount, 100);
   assert.deepEqual(blockers(pay.proposals[0]), []);
   assert.ok(!pay.proposals[0].issues.some(i => i.blocking));
+  assert.equal((await say('Sabse zyada udhaar kiska hai?')).answer.intent, 'top_debtor');
+  assert.equal((await say('Pichle hafte sabse zyada bikri kis din hui?')).answer.intent, 'best_day');
 });

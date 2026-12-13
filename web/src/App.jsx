@@ -14,7 +14,7 @@ import { StockEdit } from './screens/StockEdit.jsx';
 import { Stats } from './screens/Stats.jsx';
 import { CloseDay } from './screens/CloseDay.jsx';
 import { DayClosed } from './screens/DayClosed.jsx';
-import { LiveTour } from './screens/LiveTour.jsx';
+import { GuidedTour } from './screens/GuidedTour.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Talk } from './Talk.jsx';
 import { launchFromMic } from './talk/orb.jsx';
@@ -189,7 +189,7 @@ export function App() {
 
       {talk.current.open && <Talk app={app} />}
       {sheet && <Sheets app={app} sheet={sheet} />}
-      {touring && <LiveTour app={app} onEnd={() => setTouring(false)} />}
+      {touring && <GuidedTour app={app} onEnd={() => setTouring(false)} />}
       {reviews.length > 0 && <ConfirmSheet app={app} payload={reviews[0]} close={() => setReviews(list => list.slice(1))} />}
     </div>
   );
