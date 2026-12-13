@@ -209,6 +209,7 @@ export function Settings({ app }) {
         {config?.allow_reset && <Row icon={Database} title={L({ en: 'Demo data', hi: 'डेमो डेटा', hinglish: 'Demo data' })}
           sub={demoBusy ? L({ en: 'Working…', hi: 'हो रहा है…', hinglish: 'Ho raha hai…' }) : demoOn ? L({ en: 'A sample shop with six weeks of entries', hi: 'छह हफ़्ते की एंट्री वाली नमूना दुकान', hinglish: 'Chhe hafte ki entries wali sample dukaan' }) : L({ en: 'Off: only your own entries', hi: 'बंद: सिर्फ़ आपकी एंट्री', hinglish: 'Band: sirf aapki entries' })}
           right={<Switch checked={demoOn} onChange={(v) => !demoBusy && switchDemo(v)} label={L({ en: 'Demo data', hi: 'डेमो डेटा', hinglish: 'Demo data' })} />} />}
+        <Row icon={Broadcast} title="Live demo" sub={L({ en: 'Auto-play in Hinglish without recording or saving', hi: 'बिना माइक और सेव किए अपने आप देखें', hinglish: 'Khud chalega · Mic aur save dono band' })} onClick={() => app.go('liveDemo')} />
         <Row icon={Flask} title={t('demo')} sub={L({ en: 'Tap a sentence instead of speaking', hi: 'बोलने की जगह वाक्य दबाइए', hinglish: 'Bolne ki jagah sentence dabaiye' })} onClick={() => app.openSheet('demo')} />
         <Row icon={Receipt} title={L({ en: 'Demo bill', hi: 'डेमो बिल', hinglish: 'Demo bill' })} sub={L({ en: 'Open a filled bill to try editing', hi: 'भरा हुआ बिल खोलकर बदलकर देखिए', hinglish: 'Bhara hua bill kholkar badalkar dekhiye' })} onClick={() => app.demoBill()} />
       </Rows></Card>

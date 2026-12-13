@@ -146,3 +146,19 @@ test('browser alternatives cannot override cancellation, denial, direction or a 
   assert.equal(disputed.proposals[0].issues.some(i => i.code === 'amount_ambiguous'), true);
   db.close();
 });
+
+import { demoSteps, demoResult } from '../web/src/screens/demoSteps.js';
+
+test('automatic tour uses real Samajh results without changing the shop', async t => {
+  const db = openDb(':memory:', { seed: false });
+  t.after(() => db.close());
+  fillDemo(db);
+  const changes = () => db.prepare('SELECT total_changes() AS n').get().n;
+  const before = changes();
+  for (const step of demoSteps) {
+    const r = await understandBest(db, { text: step.phrase, context: {}, useLlm: false });
+    assert.ok(demoResult(step, r), step.title);
+    assert.equal(demoResult(step, { kind: 'unknown' }), null);
+  }
+  assert.equal(changes(), before);
+});

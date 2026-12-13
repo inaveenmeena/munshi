@@ -14,6 +14,7 @@ import { StockEdit } from './screens/StockEdit.jsx';
 import { Stats } from './screens/Stats.jsx';
 import { CloseDay } from './screens/CloseDay.jsx';
 import { DayClosed } from './screens/DayClosed.jsx';
+import { LiveDemo } from './screens/LiveDemo.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Talk } from './Talk.jsx';
 import { launchFromMic } from './talk/orb.jsx';
@@ -34,9 +35,9 @@ import { createMicrophone } from './voice/microphone.js';
 
 // Screens reachable from the bottom bar, and the parent tab of each pushed screen.
 const TABS = ['home', 'khata', 'stock', 'stats'];
-const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home' };
+const PARENT = { sales: 'home', customer: 'khata', order: 'stock', closeDay: 'home', closed: 'home', settings: 'home', liveDemo: 'settings' };
 
-const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, stockEdit: StockEdit, supplier: Supplier, supplierEntry: SupplierEntry, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings };
+const SCREENS = { home: Home, khata: Khata, customer: Customer, stock: Stock, stockEdit: StockEdit, supplier: Supplier, supplierEntry: SupplierEntry, order: OrderList, stats: Stats, sales: Sales, closeDay: CloseDay, closed: DayClosed, settings: Settings, liveDemo: LiveDemo };
 
 export function App() {
   // remembered choice, else a guess from the device (stored so dates and numbers follow it too)
@@ -123,7 +124,7 @@ export function App() {
     shop, setShop: (v) => { setShopState(v); store.set('shop', v); },
     upi, setUpi: (v) => { setUpiState(v); store.set('upi', v); },
     lang, setLang, speechLang, setSpeechLang, t, L, data, config, engine, mic, live, mood, muted, online, pendingSync,
-    onMic, onStockMic, demoBill, replaceSaved, bill: talk.current.bill, hearing: preview.current.lines, billTotal, billReady, editBill, lodgeBill, stockMode: talk.current.stockMode || null, screen, pauseCounter, counterOn, setCounter, tapStop, setTapStop, counterLog: counter.current.log, switchSaved, handleUtterance, save, post, confirmAdvance, resolved, announce, undoSave, share, whatsapp, queueReverse, closeTalk: () => { livePreview.clearPreview(); closeTalk(); }, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
+    onMic, onStockMic, demoBill, linesOf: bill.linesOf, replaceSaved, bill: talk.current.bill, hearing: preview.current.lines, billTotal, billReady, editBill, lodgeBill, stockMode: talk.current.stockMode || null, screen, pauseCounter, counterOn, setCounter, tapStop, setTapStop, counterLog: counter.current.log, switchSaved, handleUtterance, save, post, confirmAdvance, resolved, announce, undoSave, share, whatsapp, queueReverse, closeTalk: () => { livePreview.clearPreview(); closeTalk(); }, refresh, speak, showToast, showToastUndo, toastAdd, mode, setMode,
     openSheet: (kind, payload) => setSheet({ kind, payload }), closeSheet: () => setSheet(null),
     // the app's own sheet instead of the browser's grey confirm box
     confirm: (text, yes) => new Promise((res) => setSheet({ kind: 'confirm', payload: { text, yes, res } })),
@@ -154,7 +155,7 @@ export function App() {
           {online && pendingSync > 0 && <button type="button" className="min-h-11 shrink-0 rounded-full bg-white px-3 text-ink" onClick={() => sync(true)}>{t('retry')}</button>}
         </div>
       )}
-      <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : 'pb-10')}>
+      <main id="main" className={cx('min-h-dvh pt-[max(12px,env(safe-area-inset-top))]', showNav ? 'pb-[calc(124px+env(safe-area-inset-bottom))]' : screen.name !== 'liveDemo' && 'pb-10')}>
         {data.snapshot ? <Screen app={app} key={screen.name + (screen.id || '')} /> : <Loading app={app} failed={loadFailed} onRetry={refresh} />}
       </main>
 

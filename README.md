@@ -38,7 +38,9 @@ Use localhost or HTTPS for microphone access. Browser recognition can require a 
 
 ## Hinglish demo
 
-Use the seeded shop. Saving a bill changes that shop. For a fresh rehearsal, start with a new database path such as `MUNSHI_DB_PATH=./data/rehearsal.db npm start`.
+**Hands-free walkthrough** — Open **Settings → Live demo**. Eight labelled sample phrases run automatically through the read-only Samajh preview. Pause, step through or replay. The mic stays off. Sample transactions never affect the balances shown in later steps.
+
+**Interactive rehearsal** — Use the seeded shop. Saving a bill changes that shop. For a fresh rehearsal, start with a new database path such as `MUNSHI_DB_PATH=./data/rehearsal.db npm start`.
 
 | Say | What to look for |
 | --- | --- |
@@ -53,7 +55,7 @@ Use the seeded shop. Saving a bill changes that shop. For a fresh rehearsal, sta
 
 For a quick editing walkthrough, open **Settings → Demo bill**. The draft stays unsaved until you confirm it.
 
-**Local verification** — 183 automated checks passed. The eight phrases above were exercised through typed input at 390×844 with fictional data. Real shop noise, provider latency, and voice accuracy still need field testing.
+**Local verification** — 185 automated checks passed. The eight phrases above were exercised through typed input at 390×844 with fictional data. Real shop noise, provider latency, and voice accuracy still need field testing.
 
 ---
 

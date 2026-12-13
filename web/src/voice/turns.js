@@ -8,7 +8,7 @@ export function createTurns({ muted, screen, go, bump, talk, feed, session, save
   const { save } = saves;
   const { billing, addToBill, applyEdits, editBill } = bill;
   const { askFor, command, fill } = replies;
-  const { preview, clearPreview } = livePreview;
+  const { clearPreview } = livePreview;
 
   async function handleUtterance(text, source, label, english, alternatives) {
     beginTurn();
@@ -45,7 +45,7 @@ export function createTurns({ muted, screen, go, bump, talk, feed, session, save
     if (gen !== turnGen.current) return; // closed while Munshi was reading it
     setMic('idle');
     // the real lines replace the ones shown while speaking, in the same render
-    preview.current.lines = []; preview.current.held = false; preview.current.text = '';
+    clearPreview();
     // A reply received after its slip was resolved must not land on the next slip.
     if (p && ['fill', 'command'].includes(r.kind) && p !== (pending().find(c => blockers(c.p).length) || pending()[0])) return;
     route(r, text, source);
