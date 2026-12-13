@@ -50,7 +50,7 @@ function listenScripted(text, cb) {
   const words = text.split(' ');
   let n = 0, timer, done = false;
   const end = (final) => { if (done) return; done = true; clearTimeout(timer); if (final) cb.onFinal({ text, engine: 'demo' }); cb.onEnd(); };
-  const next = () => { n += 1; cb.onInterim(words.slice(0, n).join(' ')); timer = setTimeout(n < words.length ? next : () => end(true), n < words.length ? 260 : 600); };
+  const next = () => { n += 1; cb.onInterim(words.slice(0, n).join(' ')); timer = setTimeout(n < words.length ? next : () => end(true), n < words.length ? 420 : 1000); };
   timer = setTimeout(next, 500);
   return { stop() { end(true); }, abort() { end(false); } };
 }
@@ -458,6 +458,8 @@ export function tick() {
 
 let currentAudio = null;
 let currentFetch = null;
+
+export const isSpeaking = () => !!(currentAudio || currentFetch || window.speechSynthesis?.speaking);
 
 export function stopSpeaking() {
   currentFetch?.abort(); currentFetch = null;

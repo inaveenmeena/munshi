@@ -1,35 +1,37 @@
 import { useEffect, useRef, useState } from 'react';
 import { tour } from '../lib.js';
+import { isSpeaking } from '../voice.js';
 
 // Settings → Live demo. Plays one shop day through the real app: the same screens, the real
 // Samajh and ledger, with set sentences in place of the microphone. Everything it saves goes to
 // a private sample shop on the server (see x-munshi-tour in server/index.js), never to this book.
+// Each pause is long enough to read the screen; `look` also waits for Munshi to finish speaking.
 const STEPS = [
-  { title: 'Dukaan', run: async ({ app, wait }) => { app.go('home'); await wait(2500); } },
-  { title: 'Sale', run: async ({ hear, wait }) => { await hear('do kilo cheeni aur teen Maggi'); await wait(2500); } },
-  { title: 'Chhoota saamaan', run: async ({ hear, wait }) => { await hear('aur ek Parle-G bhi'); await wait(2500); } },
-  { title: 'Udhaar', run: async ({ app, hear, wait }) => {
+  { title: 'Dukaan', run: async ({ app, look }) => { app.go('home'); await look(4500); } },
+  { title: 'Sale', run: async ({ hear, look }) => { await hear('do kilo cheeni aur teen Maggi'); await look(4000); } },
+  { title: 'Chhoota saamaan', run: async ({ hear, look }) => { await hear('aur ek Parle-G bhi'); await look(4000); } },
+  { title: 'Udhaar', run: async ({ app, hear, look }) => {
     await hear('Ramesh ke khate mein likh do');
-    await wait(2500);
+    await look(4000);
     app.lodgeBill();
-    await wait(3500); // the saved screen, then back to the shop
+    await look(5000); // the saved screen, then back to the shop
     app.closeTalk();
   } },
-  { title: 'Khata', run: async ({ app, wait, ramesh }) => {
-    app.go('khata'); await wait(2500);
-    app.go('customer', { id: ramesh() }); await wait(3500);
+  { title: 'Khata', run: async ({ app, look, ramesh }) => {
+    app.go('khata'); await look(4500);
+    app.go('customer', { id: ramesh() }); await look(5500);
   } },
-  { title: 'Paise aaye', run: async ({ app, hear, wait }) => {
+  { title: 'Paise aaye', run: async ({ app, hear, look }) => {
     await hear('Ramesh ne sau rupaye wapas diye');
-    await wait(3500);
+    await look(5000);
     app.closeTalk();
-    await wait(2500); // his khata, ₹100 less
+    await look(4500); // his khata, ₹100 less
   } },
-  { title: 'Maal', run: async ({ app, wait }) => { app.go('stock'); await wait(3500); } },
-  { title: 'Order', run: async ({ app, wait, click }) => {
-    app.go('order'); await wait(3000);
-    await click('[data-tour="order"]'); await wait(2000);
-    await click('[role="dialog"] button', 'Gupta Wholesale'); await wait(4000);
+  { title: 'Maal', run: async ({ app, look }) => { app.go('stock'); await look(5500); } },
+  { title: 'Order', run: async ({ app, look, click }) => {
+    app.go('order'); await look(5000);
+    await click('[data-tour="order"]'); await look(3500);
+    await click('[role="dialog"] button', 'Gupta Wholesale'); await look(5000);
   } },
 ];
 
@@ -45,6 +47,7 @@ export function LiveTour({ app, onEnd }) {
     const tick = () => new Promise((res) => setTimeout(res, 100));
     const wait = async (ms) => { for (let t = 0; t < ms; t += 100) { check(); await tick(); } check(); };
     const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100) { check(); await tick(); } check(); };
+    const look = async (ms) => { await until(() => !isSpeaking(), 15000); await wait(ms); };
     const hear = async (words) => {
       await until(() => live().mic === 'idle', 5000);
       tour.say = words;
@@ -67,7 +70,7 @@ export function LiveTour({ app, onEnd }) {
         await live().refresh();
         for (let i = 0; i < STEPS.length; i++) {
           check(); setStep(i);
-          await STEPS[i].run({ app: proxy, wait, until, hear, click, ramesh });
+          await STEPS[i].run({ app: proxy, look, hear, click, ramesh });
         }
       } catch { /* stopped */ }
       tour.id = null; tour.say = null;
