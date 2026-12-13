@@ -23,6 +23,9 @@ export function parseQuery(tokens, text, env, today) {
   if (/\b(kal)\b/.test(text) && /\b(aj)\b/.test(text) || /\b(compar\w*|mukabl\w*|tulna|banam|vs)\b/.test(text) || /\bkal se (jyada|jada|kam|kitn\w*|behtar|acha)\b/.test(text)) {
     return { intent: 'compare_yesterday', period };
   }
+  if (/\b(kis|kaun sa|kaunsa|konsa|kaun se) din\b/.test(text) && /\b(sale|sel|bik|bikri|bech|kamai|dhanda|sales)\w*/.test(text)) {
+    return { intent: 'best_day', period: period.key === 'today' ? periodOf('hafte', today) : period };
+  }
   // Item-wise sales are not recorded: say so instead of guessing
   if (/\b(kya|kaun sa|kaunsa|konsa|kis chij|kaun si)\b[\w\s]{0,12}?\b(bik\w*|bech\w*|chal\w*)\b/.test(text) || /\bsab\w* (jyada|jada)\b[\w\s]{0,8}?\b(bik\w*)\b/.test(text)) {
     return { intent: 'not_tracked', what: 'item_sales' };

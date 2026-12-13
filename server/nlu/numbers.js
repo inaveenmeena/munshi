@@ -25,6 +25,8 @@ const WORDS = {
   ikyanave: 91, ikyanve: 91, banave: 92, banve: 92, tiranave: 93, tiranve: 93, chauranave: 94, chauranve: 94,
   pachanave: 95, pachanve: 95, chiyanave: 96, chiyanve: 96, satanave: 97, satanve: 97, athanave: 98, athanve: 98,
   ninyanave: 99, ninyanve: 99,
+  // colloquial forms: "chammalees" for 44, "chhe-" for chhiya- (46, 66, 86, 96)
+  chamalis: 44, chammalis: 44, cheyalis: 46, cheyasath: 66, cheyasi: 86, cheyanave: 96, cheyanve: 96,
   // English
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60,
@@ -55,13 +57,30 @@ const DEV = [null, '', '', 'तीन', 'चार', 'पाँच|पांच'
   'ग्यारह', 'बारह', 'तेरह', 'चौदह', 'पंद्रह|पन्द्रह', 'सोलह', 'सत्रह', 'अठारह', 'उन्नीस', 'बीस',
   'इक्कीस', 'बाईस', 'तेईस|तेइस', 'चौबीस', 'पच्चीस', 'छब्बीस', 'सत्ताईस', 'अट्ठाईस|अठाईस', 'उनतीस', 'तीस',
   'इकतीस', 'बत्तीस', 'तैंतीस|तैतीस', 'चौंतीस|चौतीस', 'पैंतीस|पैतीस', 'छत्तीस', 'सैंतीस|सैतीस', 'अड़तीस', 'उनतालीस|उन्तालीस', 'चालीस',
-  'इकतालीस', 'बयालीस', 'तैंतालीस|तैतालीस', 'चवालीस|चौवालीस', 'पैंतालीस|पैतालीस', 'छियालीस|छियालिस', 'सैंतालीस|सैतालीस', 'अड़तालीस', 'उनचास', 'पचास',
+  'इकतालीस', 'बयालीस', 'तैंतालीस|तैतालीस', 'चवालीस|चौवालीस|चम्मालीस', 'पैंतालीस|पैतालीस', 'छियालीस|छियालिस', 'सैंतालीस|सैतालीस', 'अड़तालीस', 'उनचास', 'पचास',
   'इक्यावन', 'बावन', 'तिरपन', 'चौवन', 'पचपन', 'छप्पन', 'सत्तावन', 'अट्ठावन', 'उनसठ', 'साठ',
   'इकसठ', 'बासठ', 'तिरसठ', 'चौंसठ|चौसठ', 'पैंसठ|पैसठ', 'छियासठ', 'सड़सठ', 'अड़सठ', 'उनहत्तर', 'सत्तर',
   'इकहत्तर', 'बहत्तर', 'तिहत्तर', 'चौहत्तर', 'पचहत्तर', 'छिहत्तर', 'सतहत्तर', 'अठहत्तर', 'उन्यासी|उनासी', 'अस्सी',
   'इक्यासी', 'बयासी', 'तिरासी', 'चौरासी', 'पचासी', 'छियासी', 'सत्तासी', 'अट्ठासी', 'नवासी', 'नब्बे',
   'इक्यानवे|इक्यानबे', 'बानवे|बानबे', 'तिरानवे|तिरानबे', 'चौरानवे|चौरानबे', 'पचानवे|पचानबे', 'छियानवे|छियानबे', 'सत्तानवे|सत्तानबे', 'अट्ठानवे|अट्ठानबे', 'निन्यानवे|निन्यानबे'];
 const DEV_VALUE = new Map(DEV.flatMap((w, n) => (w ? w.split('|').map((x) => [x.normalize('NFC'), n]) : [])));
+
+/**
+ * 144 -> "एक सौ चवालीस": the standard Hindi word for every number, so Munshi's voice never
+ * guesses ("chauntalees" is not a number). Indian grouping: करोड़, लाख, हज़ार, सौ.
+ */
+export function hindiNumberWords(n) {
+  const word = (k) => (k === 1 ? 'एक' : k === 2 ? 'दो' : DEV[k].split('|')[0]);
+  if (!Number.isInteger(n) || n < 0) return String(n);
+  if (n === 0) return 'शून्य';
+  const out = [];
+  for (const [size, name] of [[10000000, 'करोड़'], [100000, 'लाख'], [1000, 'हज़ार'], [100, 'सौ']]) {
+    const k = Math.floor(n / size);
+    if (k) { out.push(size === 10000000 && k > 99 ? hindiNumberWords(k) : word(k), name); n %= size; }
+  }
+  if (n) out.push(word(n));
+  return out.join(' ');
+}
 
 /** "तीन सौ पचास" -> "3 सौ 50": Devanagari number words to digits, other words untouched. */
 export function devanagariNumbers(text) {

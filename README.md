@@ -48,20 +48,17 @@ To use Sarvam speech and Claude, copy `.env.example` to `.env` and add the keys.
 
 ## Live demo
 
-Open **Settings → Live demo**. Munshi plays one shop day through the real app, on the real screens, in about a minute:
+Open **Settings → Live demo**. Munshi walks through the sample shop the way a shopkeeper would, on the real screens, in about a minute and a half. A finger dot shows each tap:
 
 | | Step | What you see |
 |---|---|---|
-| 1 | Open the shop | Home with today's sales |
-| 2 | Make a sale | *"do kilo cheeni aur teen Maggi"* is heard word by word, and the bill fills in |
-| 3 | Add something missed | *"aur ek Parle-G bhi"* adds a line: ₹144 |
-| 4 | Put it on udhaar | *"Ramesh ke khate mein likh do"* moves the bill to Ramesh's khata, then saves it |
-| 5 | Show the khata | The Khata tab, then Ramesh's page with the new bill |
-| 6 | Take a payment | *"Ramesh ne sau rupaye wapas diye"*: ₹100 received, ₹74 left |
-| 7 | Show the stock | Maal, with what runs out soon |
-| 8 | Order from a supplier | The order list goes to Gupta Wholesale |
+| 1 | Look around | Home scrolls through today's sales, then Khata, back to Home, then Maal |
+| 2 | Make a sale | Tap the mic: *"do kilo cheeni aur teen Maggi"* fills the bill word by word |
+| 3 | Add something missed | *"aur ek Parle-G bhi"* adds a line, then **Bill likhein** saves ₹144 |
+| 4 | Check the numbers | Hisaab: the day hour by hour, cash, UPI and udhaar |
+| 5 | Ask Munshi | *"Sabse zyada udhaar kiska hai?"*, then *"Pichle hafte sabse zyada bikri kis din hui?"* |
 
-The demo never touches your book. Its sentences are scripted (no mic), and its saves go to a private copy of the sample shop held in server memory for that run. WhatsApp stays closed. A thin line at the top shows progress. **Tap anywhere to stop.**
+The demo never touches your book. Its sentences are scripted (no mic), and its sale goes to a private copy of the sample shop held in server memory for that run. With a Sarvam key, Munshi answers in Vipul's voice. A thin line at the top shows progress. **Tap anywhere to stop.**
 
 **Try it yourself.** Tap the mic (or **Settings → Demo vaakya** to tap sentences instead of speaking). On a fresh sample shop:
 
@@ -73,6 +70,7 @@ The demo never touches your book. Its sentences are scripted (no mic), and its s
 | Ramesh paanch sau | Munshi asks *"Udhaar diya ya paise wapas aaye?"*. Cancel leaves the ledger unchanged. |
 | Suresh ne udhaar liya | Munshi asks *"Kitne rupaye?"*: no amount was said |
 | Aaj kitni bikri hui? | Today's total with the cash, UPI and udhaar split |
+| Pichle hafte sabse zyada bikri kis din hui? | The best day of the last 7 days and its sales |
 | Maggi ke bees packet aaye | Stock goes up by 20 on Maal |
 
 ---

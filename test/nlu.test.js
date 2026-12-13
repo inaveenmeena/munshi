@@ -676,3 +676,40 @@ test('a customer named in the sentence is never read as a misheard item', () => 
   assert.equal(parseUtterance('Suresh ne 200 ka sarson tel udhaar liya', env).proposals[0].product?.name, 'Sarson Tel (Oil)');
   db.close();
 });
+
+import { answerQuery } from '../server/answers.js';
+test('"which day sold most last week" names the best day from the ledger', () => {
+  const db = openDb(':memory:', { seed: false });
+  const env = { customers: [], products: [] };
+  const today = '2026-12-13';
+  L.createTransaction(db, { request_id: 'req_bestday_1', type: 'cash_sale', amount: 500, business_date: '2026-12-10', source: 'voice' }, { today });
+  L.createTransaction(db, { request_id: 'req_bestday_2', type: 'cash_sale', amount: 300, business_date: '2026-12-11', source: 'voice' }, { today });
+  L.createTransaction(db, { request_id: 'req_bestday_3', type: 'cash_sale', amount: 400, business_date: '2026-12-11', source: 'voice' }, { today });
+  const r = parseUtterance('Pichle hafte sabse zyada bikri kis din hui?', { ...env, today });
+  assert.equal(r.query.intent, 'best_day');
+  const a = answerQuery(db, r.query, today);
+  assert.equal(a.data.best.business_date, '2026-12-11');
+  assert.equal(a.data.best.total_sales, 70000); // ₹700 in paise
+  assert.match(a.text.hinglish, /Shukravar/);
+  assert.equal(parseUtterance('sabse zyada kya bika', { ...env, today }).query.intent, 'not_tracked');
+  db.close();
+});
+
+import { hindiNumberWords, devanagariNumbers } from '../server/nlu/numbers.js';
+import { spellNumbers } from '../server/speech.js';
+test('Munshi says every number in standard Hindi, and Samajh reads it back', () => {
+  for (let n = 1; n <= 999; n++) {
+    const said = hindiNumberWords(n);
+    const heard = findNumbers(normalize(devanagariNumbers(said) + ' रुपये').tokens)[0]?.value;
+    assert.equal(heard, n, `${n} said as "${said}" was read as ${heard}`);
+  }
+  assert.equal(hindiNumberWords(144), 'एक सौ चवालीस'); // not "chauntalees"
+  assert.equal(hindiNumberWords(34), 'चौंतीस');
+  assert.equal(hindiNumberWords(250000), 'दो लाख पचास हज़ार');
+  assert.equal(spellNumbers('Nakad bikri 144 रुपये. UPI 1,204.', 'hi-IN'), 'Nakad bikri एक सौ चवालीस रुपये. UPI एक हज़ार दो सौ चार.');
+  assert.equal(spellNumbers('3:26 pm, 12.50, 9876543210', 'hi-IN'), '3:26 pm, 12.50, 9876543210');
+  assert.equal(spellNumbers('Sales 144', 'en-IN'), 'Sales 144');
+  for (const [w, v] of [['ek sau chammalees', 144], ['chamaalees', 44], ['chheyaasi', 86], ['chauntees', 34], ['chavaalees', 44]]) {
+    assert.equal(findNumbers(normalize(w + ' rupaye').tokens)[0]?.value, v, w);
+  }
+});

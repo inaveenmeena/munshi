@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CaretRight, Receipt, Plus, BellRinging, Truck, Lightbulb, PencilSimple, Tag, UsersThree, DeviceMobile, Translate, HandTap, StopCircle, SpeakerHigh, TextAa, ShieldCheck, DownloadSimple, Flask, Broadcast, ArrowCounterClockwise, Database, Microphone, QrCode } from '@phosphor-icons/react';
+import { CaretRight, Receipt, Plus, BellRinging, Truck, Lightbulb, PencilSimple, Tag, UsersThree, DeviceMobile, Translate, HandTap, StopCircle, SpeakerHigh, TextAa, ShieldCheck, DownloadSimple, Flask, Broadcast, ArrowCounterClockwise, Database, Microphone, QrCode, PhoneCall } from '@phosphor-icons/react';
 import { CATEGORY, LANGS, SPEECH } from '../i18n.js';
 import { isVpa } from '../upi.js';
 import { workbook } from '../xlsx.js';
@@ -199,6 +199,9 @@ export function Settings({ app }) {
         <Row icon={SpeakerHigh} title={L({ en: 'Munshi speaks back', hi: 'मुंशी बोलकर बताए', hinglish: 'Munshi bolkar bataye' })} sub={L({ en: 'Hear what was saved', hi: 'क्या लिखा, सुनिए', hinglish: 'Kya likha, suniye' })} right={<Switch checked={!app.muted} onChange={() => app.toggleMute()} label={t('sound')} />} />
         <Row icon={TextAa} title={L({ en: 'Larger text', hi: 'बड़े अक्षर', hinglish: 'Bade akshar' })} right={<Switch checked={app.bigText} onChange={(v) => app.setBigText(v)} label={L({ en: 'Larger text', hi: 'बड़े अक्षर', hinglish: 'Bade akshar' })} />} />
         <Row icon={Truck} title={L({ en: 'Supplier bills', hi: 'सप्लायर का हिसाब', hinglish: 'Supplier ka hisaab' })} sub={L({ en: 'Purchases and dues on the Maal page', hi: 'माल पेज पर ख़रीद और बकाया', hinglish: 'Maal page par kharid aur baaki' })} right={<Switch checked={suppliers} onChange={(v) => { store.set('suppliers', v); setSuppliers(v); }} label={L({ en: 'Supplier bills', hi: 'सप्लायर का हिसाब', hinglish: 'Supplier ka hisaab' })} />} />
+        <div aria-disabled="true" className="opacity-50"><Row icon={PhoneCall} title={L({ en: 'Automated stock calls', hi: 'अपने आप स्टॉक ऑर्डर', hinglish: 'Automatic stock order' })}
+          sub={L({ en: 'When stock runs low, Munshi orders from your supplier', hi: 'माल कम होते ही मुंशी सप्लायर को ऑर्डर देगा', hinglish: 'Maal kam hote hi Munshi supplier ko order dega' })}
+          right={<span className="shrink-0 rounded-full bg-paper px-2.5 py-1 text-micro font-semibold text-sub">{L({ en: 'Coming soon', hi: 'जल्द आ रहा है', hinglish: 'Jald aa raha' })}</span>} /></div>
       </Rows></Card>
 
       <SectionLabel>{t('yourData')}</SectionLabel>
@@ -209,7 +212,7 @@ export function Settings({ app }) {
         {config?.allow_reset && <Row icon={Database} title={L({ en: 'Demo data', hi: 'डेमो डेटा', hinglish: 'Demo data' })}
           sub={demoBusy ? L({ en: 'Working…', hi: 'हो रहा है…', hinglish: 'Ho raha hai…' }) : demoOn ? L({ en: 'A sample shop with six weeks of entries', hi: 'छह हफ़्ते की एंट्री वाली नमूना दुकान', hinglish: 'Chhe hafte ki entries wali sample dukaan' }) : L({ en: 'Off: only your own entries', hi: 'बंद: सिर्फ़ आपकी एंट्री', hinglish: 'Band: sirf aapki entries' })}
           right={<Switch checked={demoOn} onChange={(v) => !demoBusy && switchDemo(v)} label={L({ en: 'Demo data', hi: 'डेमो डेटा', hinglish: 'Demo data' })} />} />}
-        <Row icon={Broadcast} title="Live demo" sub={L({ en: 'A sale, udhaar, payment and an order in a sample shop. Tap to stop.', hi: 'नमूना दुकान में बिक्री, उधार, भुगतान और ऑर्डर। छूने पर रुकेगा।', hinglish: 'Sample dukaan mein sale, udhaar, payment aur order. Chhoone par rukega.' })} onClick={() => app.startTour()} />
+        <Row icon={Broadcast} title="Live demo" sub={L({ en: 'A walk through the sample shop: a voice sale, reports and questions. Tap to stop.', hi: 'नमूना दुकान की सैर: आवाज़ से बिक्री, हिसाब और सवाल। छूने पर रुकेगा।', hinglish: 'Sample dukaan ki sair: voice se sale, hisaab aur sawaal. Chhoone par rukega.' })} onClick={() => app.startTour()} />
         <Row icon={Flask} title={t('demo')} sub={L({ en: 'Tap a sentence instead of speaking', hi: 'बोलने की जगह वाक्य दबाइए', hinglish: 'Bolne ki jagah sentence dabaiye' })} onClick={() => app.openSheet('demo')} />
         <Row icon={Receipt} title={L({ en: 'Demo bill', hi: 'डेमो बिल', hinglish: 'Demo bill' })} sub={L({ en: 'Open a filled bill to try editing', hi: 'भरा हुआ बिल खोलकर बदलकर देखिए', hinglish: 'Bhara hua bill kholkar badalkar dekhiye' })} onClick={() => app.demoBill()} />
       </Rows></Card>

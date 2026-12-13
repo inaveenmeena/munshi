@@ -1,3 +1,4 @@
+import { hindiNumberWords } from './nlu/numbers.js';
 // Sarvam AI speech layer (optional). Keys stay on the server; the browser
 // never sees them. If SARVAM_API_KEY is not set these functions throw a
 // KeyNotSet error and the UI falls back to the browser's speech engine or
@@ -123,7 +124,17 @@ export async function transcribe(audio, contentType = 'audio/wav', language = 'u
  * can start on the first bytes (~0.3 s) instead of after a full WAV (~1.4 s).
  * Returns a web ReadableStream of audio/mpeg.
  */
+// Hindi replies: every whole number (₹ amounts, counts) is spelled out in Hindi before Sarvam reads
+// it; left as digits, the voice can invent words such as "chauntalees" for 144.
+// Times (3:26), decimals and phone-length numbers are left alone.
+export function spellNumbers(text, language) {
+  if (!String(language).startsWith('hi')) return String(text);
+  return String(text).replace(/(?<![\d:.,])\d{1,3}(?:,\d{2,3})+(?!\.\d|[\d:]|,\d)|(?<![\d:.,])\d{1,9}(?![\d:.,]\d|\d)/g,
+    (m) => hindiNumberWords(Number(m.replace(/,/g, ''))));
+}
+
 export async function speakStream(text, language = 'hi-IN') {
+  text = spellNumbers(text, language);
   const k = key();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);

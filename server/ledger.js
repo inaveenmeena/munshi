@@ -842,6 +842,13 @@ export function cashSummary(db, from, to) {
   return { ...r, cash_in: r.cash_sales + r.collections };
 }
 
+/** The day with the most sales (cash + udhaar) in a range, or null if nothing was sold. */
+export function bestSalesDay(db, from, to) {
+  return db.prepare(`SELECT business_date, SUM(amount_paise) AS total_sales FROM transactions
+    WHERE type IN ('cash_sale','credit_sale') AND business_date BETWEEN ? AND ? AND ${ACTIVE}
+    GROUP BY 1 ORDER BY 2 DESC, 1 DESC LIMIT 1`).get(from, to) || null;
+}
+
 export function salesByMode(db, from, to) {
   const rows = db.prepare(`SELECT payment_mode AS mode, COALESCE(SUM(amount_paise),0) AS amount_paise
     FROM transactions WHERE type='cash_sale' AND business_date BETWEEN ? AND ? AND ${ACTIVE} GROUP BY 1`).all(from, to);

@@ -69,6 +69,18 @@ export function answerQuery(db, q, today = istDate()) {
           : t(`${P.hi} ${c.name} ने ${v} लौटाए। अभी कुल बाकी ${inr(c.balance_paise)}।`, `${P.hinglish} ${c.name} ne ${v} lautaye. Abhi kul baaki ${inr(c.balance_paise)}.`, `${P.en} ${c.name} paid back ${v}. Now owes ${inr(c.balance_paise)} in total.`),
       };
     }
+    case 'best_day': {
+      const b = L.bestSalesDay(db, p.from, p.to);
+      if (!b) return { intent: q.intent, period: p, data: { best: null }, text: t(`${P.hi} कोई बिक्री दर्ज नहीं हुई।`, `${P.hinglish} koi bikri darj nahi hui.`, `${P.en} no sales were recorded.`) };
+      const [y, m, d] = b.business_date.split('-').map(Number);
+      const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const day = { hi: ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'][wd], hinglish: ['Ravivar', 'Somvar', 'Mangalvar', 'Budhvar', 'Guruvar', 'Shukravar', 'Shanivar'][wd], en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd] };
+      const on = dateLabel(b.business_date, today);
+      return {
+        intent: q.intent, period: p, data: { best: b },
+        text: t(`${P.hi} सबसे ज़्यादा बिक्री ${day.hi} (${on.hi}) को हुई: ${inr(b.total_sales)}।`, `${P.hinglish} sabse zyada bikri ${day.hinglish} (${on.hinglish}) ko hui: ${inr(b.total_sales)}.`, `${P.en} the best day was ${day.en} (${on.en}): ${inr(b.total_sales)} in sales.`),
+      };
+    }
     case 'not_tracked':
       return {
         intent: q.intent,
