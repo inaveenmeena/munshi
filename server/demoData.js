@@ -3,6 +3,7 @@
 // entries) plus edge cases for testing. Every row goes through the ledger, so balances, stock and
 // bill numbers stay consistent. Same seed, same shop. Used by Settings > Demo data and scripts/reset-demo.js.
 import { istDate } from './time.js';
+import { advanceIssue } from './advance.js';
 import * as L from './ledger.js';
 
 const DAYS = 42;
@@ -155,7 +156,8 @@ export function fillDemo(db, { seed = 23 } = {}) {
   const payback = (c, ago, share, mode) => later(ago, saleMin(), (date, min) => {
     const amt = share === 'all' ? c.bal / 100 : share === 'over' ? c.bal / 100 + 500 : Math.round((c.bal / 100) * share / 10) * 10;
     if (amt <= 0) return;
-    const t = entry(date, min, { type: 'collection', customer_id: c.id, amount: amt, payment_mode: mode || pick(['cash', 'upi', 'upi']), ...meta() });
+    const confirmedAdvance = advanceIssue({ type: 'collection', amount: amt, customer: { ...c, status: 'matched', balance_paise: c.bal } })?.key;
+    const t = entry(date, min, { type: 'collection', customer_id: c.id, amount: amt, confirmedAdvance, payment_mode: mode || pick(['cash', 'upi', 'upi']), ...meta() });
     c.bal -= t.amount_paise;
   });
   for (const c of C) {

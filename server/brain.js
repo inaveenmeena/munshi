@@ -16,7 +16,8 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import * as L from './ledger.js';
-import { normalize, paidSaid } from './nlu/parse.js';
+import { normalize } from './nlu/normalize.js';
+import { paidSaid } from './nlu/defaults.js';
 import { findNumbers } from './nlu/numbers.js';
 import { skeleton, transliterate } from './nlu/translit.js';
 export { paidSaid };
@@ -307,7 +308,7 @@ export function checkEntry(e, { text, today, customers, products, rulesTypes }) 
   if (c) customer = { status: 'matched', id: c.id, name: c.name, note: c.note, balance_paise: c.balance_paise };
   else if (e.new_customer_name && spokenName(e.new_customer_name, text)) {
     customer = { status: 'new', name: e.new_customer_name.trim().replace(/\b\w/g, (m) => m.toUpperCase()) };
-    issues.push(iss('customer', 'customer_new', false, MSG.customer_new));
+    issues.push(iss('customer', 'customer_new', true, MSG.customer_new));
   } else if (needsCustomer) {
     customer = { status: 'missing' };
     issues.push(iss('customer', 'customer_missing', true, MSG.customer_missing));
@@ -327,7 +328,7 @@ export function checkEntry(e, { text, today, customers, products, rulesTypes }) 
 
   const product = e.product_id ? products.find((x) => x.id === e.product_id) : null;
   if (rulesTypes && rulesTypes.length && type && !rulesTypes.includes(type)) {
-    issues.push(iss('type', 'ai_rules_disagree', false, {
+    issues.push(iss('type', 'ai_rules_disagree', true, {
       hi: `दो मतलब निकले: AI — ${LABEL[type]}, नियम — ${rulesTypes.map((t) => LABEL[t]).join(', ')}। ध्यान से देखिए।`,
       hinglish: `Do matlab nikle: AI — ${LABEL[type]}, niyam — ${rulesTypes.map((t) => LABEL[t]).join(', ')}. Dhyaan se dekhiye.`,
       en: `Two readings: AI says ${LABEL[type]}, rules say ${rulesTypes.map((t) => LABEL[t]).join(', ')}. Please check.`,

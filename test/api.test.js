@@ -143,3 +143,14 @@ test('a noise loop in live speech is kept once, real repeats are not touched', a
   assert.equal(collapseRepeats('do do kilo cheeni'), 'do do kilo cheeni');
   assert.equal(collapseRepeats('haan haan haan 500 cash'), 'haan 500 cash');
 });
+
+test('overpayment conflicts expose the current advance and accept one idempotent confirmation', async () => {
+  const { body: customer } = await call('/api/customers', { name: 'Advance Test Customer' });
+  const entry = { type: 'collection', customer_id: customer.id, amount: 300, request_id: 'test-overpayment' };
+  const conflict = await call('/api/transactions', entry);
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.body.error.code, 'collection_exceeds');
+  const approved = { ...entry, confirmedAdvance: conflict.body.error.advance.key };
+  assert.equal((await call('/api/transactions', approved)).status, 201);
+  assert.equal((await call('/api/transactions', entry)).body.duplicate, true);
+});

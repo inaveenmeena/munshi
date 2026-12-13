@@ -355,7 +355,7 @@ test('money to collect ignores advances, and the udhaar clock restarts on a paym
   add(1, '2026-12-01', { type: 'credit_sale', amount: 500, customer_id: a });
   add(2, '2026-12-05', { type: 'credit_sale', amount: 200, customer_id: a });
   add(3, '2026-12-02', { type: 'credit_sale', amount: 100, customer_id: b });
-  add(4, '2026-12-03', { type: 'collection', amount: 300, customer_id: b, payment_mode: 'cash' });
+  add(4, '2026-12-03', { type: 'collection', amount: 300, customer_id: b, payment_mode: 'cash', confirmedAdvance: JSON.stringify([b, 30000, 10000]) });
   assert.equal(L.totalOutstanding(db), 70000); // Bina's ₹200 advance does not lower Asha's ₹700
   const list = L.listCustomers(db);
   assert.equal(list.find((c) => c.id === a).owed_since, '2026-12-01'); // never paid: since the first udhaar
@@ -387,4 +387,78 @@ test('fix-12: one khata per name, amount types, skipped stock, day close, suppli
   assert.deepEqual(L.listDayCloses(db).map((c) => [c.business_date, c.counted_paise]), [['2026-12-11', 412100]]);
   assert.throws(() => L.saveDayClose(db, { business_date: '2026-12-13', expected_paise: 1, counted_paise: 1 }, today), /Date/);
   assert.equal(L.saveSupplier(db, { name: 'Amul Dairy' }).phone, '');
+});
+
+test('a name the shopkeeper corrected on a voice slip is learned as an alias', async () => {
+  const { findCustomer, normalize } = await import('../server/nlu/parse.js');
+  const db = openDb(':memory:', { seed: false });
+  const raju = L.createCustomer(db, { name: 'Raju' });
+  add(db, { type: 'credit_sale', amount: 100, customer_id: raju.id, heard_name: 'Bajju', source: 'voice' });
+  add(db, { type: 'credit_sale', amount: 100, customer_id: raju.id, heard_name: 'bajju', source: 'voice' });
+  const c = L.listCustomers(db).find((x) => x.id === raju.id);
+  assert.deepEqual(c.aliases, ['Bajju']); // once, case ignored
+  assert.equal(findCustomer(normalize('bajju ne 50 diye').tokens, L.listCustomers(db)).name, 'Raju');
+});
+
+test('check customer outliers using active history for this account only', async () => {
+  const { unusualAmount } = await import('../server/understand.js');
+  const { db, ramesh, mohan } = fresh();
+  const check = (amount) => unusualAmount(db, { type: 'credit_sale', amount, customer: { status: 'matched', id: ramesh.id } });
+  for (let i = 0; i < 6; i++) add(db, { type: 'credit_sale', amount: 900, customer_id: mohan.id });
+  assert.equal(check(9000), null);
+  for (let i = 0; i < 5; i++) add(db, { type: 'credit_sale', amount: 900, customer_id: ramesh.id });
+  assert.equal(check(900), null);
+  assert.equal(check(9000)?.blocking, true);
+  assert.equal(check(90)?.blocking, true);
+});
+
+test('a repayment above the balance asks once with exact extra paise', async () => {
+  const { enrich } = await import('../server/understand.js');
+  const { db, ramesh } = fresh();
+  add(db, { type: 'credit_sale', amount: 300.50, customer_id: ramesh.id });
+  const check = amount => enrich(db, { type: 'collection', customer: { status: 'matched', id: ramesh.id }, amount });
+  assert.equal(check(300.50).issues.length, 0);
+  const issues = check(500).issues;
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].blocking, true);
+  assert.match(issues[0].message.en, /₹199.5/);
+});
+
+test('advance requires the current balance, survives retry and rolls back an unconfirmed correction', () => {
+  const { db, ramesh } = fresh();
+  const post = (id, amount, confirmedAdvance) => L.createTransaction(db, {
+    type: 'collection', customer_id: ramesh.id, amount, request_id: 'repayment-' + id, confirmedAdvance,
+  });
+  add(db, { type: 'credit_sale', customer_id: ramesh.id, amount: 500 });
+  const first = post(1, 300);
+  const stale = JSON.stringify([ramesh.id, 30000, 50000]);
+  let key;
+  assert.throws(() => post(2, 300, stale), e => {
+    key = e.advance.key;
+    return e.code === 'collection_exceeds' && e.advance.message.hinglish.includes('₹100 advance');
+  });
+  assert.equal(L.customerBalance(db, ramesh.id), 20000);
+  assert.throws(() => L.correctTransaction(db, first.transaction.id, { amount: 600 }, { request_id: 'edit-payment' }), /advance/);
+  assert.equal(L.customerBalance(db, ramesh.id), 20000);
+  assert.equal(post(2, 300, key).customer.balance_paise, -10000);
+  assert.equal(post(2, 300).duplicate, true);
+  assert.equal(L.customerBalance(db, ramesh.id), -10000);
+  db.close();
+});
+
+test('sales answers split physical cash from UPI, including reversals and collections', async () => {
+  const { answerQuery } = await import('../server/answers.js');
+  const { db, ramesh } = fresh();
+  const answer = intent => answerQuery(db, { intent }, TODAY).text.hinglish;
+  const upi = add(db, { type: 'cash_sale', amount: 887, payment_mode: 'upi' });
+  assert.match(answer('sales'), /cash ₹0, UPI ₹887/);
+  add(db, { type: 'cash_sale', amount: 696, payment_mode: 'cash' });
+  add(db, { type: 'credit_sale', amount: 399, customer_id: ramesh.id });
+  add(db, { type: 'collection', amount: 200, payment_mode: 'upi', customer_id: ramesh.id });
+  add(db, { type: 'collection', amount: 10, payment_mode: 'cash', customer_id: ramesh.id });
+  for (const intent of ['sales', 'daily_summary']) assert.match(answer(intent), /₹1,982.*cash ₹696, UPI ₹887, udhaar ₹399/);
+  assert.match(answer('cash_in'), /cash aaya ₹706/);
+  L.reverseTransaction(db, upi.transaction.id, { request_id: req() });
+  assert.match(answer('sales'), /cash ₹696, UPI ₹0/);
+  db.close();
 });

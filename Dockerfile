@@ -8,6 +8,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY vite.config.js ./
 COPY web ./web
+COPY server/advance.js ./server/advance.js
+COPY server/nlu ./server/nlu
 RUN npx vite build
 
 # ---- 2. runtime: server + built app only

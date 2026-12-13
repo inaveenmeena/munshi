@@ -119,9 +119,10 @@ test('synth: the scorer marks a right answer right and a wrong one wrong', () =>
   const env = buildEnv();
   const gold = { kind: 'entry', entries: [{ type: 'credit_sale', amount: 500, payment_mode: 'credit', customer: 'Ramesh', product: null, quantity: null, unit: null, category: null }] };
   const ok = compare(gold, predicted(parseUtterance('Ramesh ne 500 ka udhaar liya', env())));
-  assert.deepEqual(ok, { exact: true, autosave: true, wrong: [] });
+  assert.deepEqual(ok, { exact: true, autosave: true, silent: false, wrong: [] });
   const bad = compare(gold, predicted(parseUtterance('Ramesh ne 400 ka udhaar liya', env())));
   assert.equal(bad.exact, false);
+  assert.equal(bad.silent, true); // wrong and saved without a question
   assert.deepEqual(bad.wrong, ['amount']);
   assert.equal(compare({ kind: 'query', entries: [] }, predicted(parseUtterance('aaj kitna bika', env()))).exact, true);
 });
@@ -154,4 +155,31 @@ test('Samajh: meaning-preserving rewrites do not change the reading', async () =
     assert.equal(res[k].ok, res[k].n, `${k}: ${res[k].ok}/${res[k].n}`);
   }
   assert.ok(res.digits_to_words.rate > 0.95, 'digits spoken as words');
+});
+
+test('samajh: voice slips from the round trip are read right', () => {
+  const env = buildEnv();
+  const one = (text) => predicted(parseUtterance(text, env())).entries[0];
+  // "paid ... towards dues" is money back, also when speech-to-text writes it in Devanagari
+  for (const t of ['Raju paid 1000 towards his dues', 'राजू पेड 1000 टू वर्सेस ड्यूस।', 'Raju पेड़ 1000 towards his dues.']) {
+    assert.deepEqual([one(t).type, one(t).amount, one(t).customer], ['collection', 1000, 'Raju'], t);
+  }
+  // the last vowel of a name swapped (राजो for राजू) still finds the khata
+  assert.equal(one('राजो पेड ₹1000 टुवर्ड्स ड्यूज़।').customer, 'Raju');
+  // "no more eggs left": the shelf is empty
+  for (const t of ['No more eggs left.', 'नो मोर एग्स लेफ्ट।']) assert.deepEqual([one(t).type, one(t).quantity], ['stock_set', 0], t);
+  // a mangled brand name ("पालेगी" for Parle-G) matches by its consonants
+  assert.equal(one('बॉट 10 पैकेट्स पालेगी फॉर 90।').product, 'Parle-G');
+  // ...but a number word or a common word never becomes an item
+  assert.equal(one('Do sau sattar ki bikri').product, null);
+  assert.equal(one('bijli ka bill 1850 bhara').product, null);
+});
+
+test('a question on one entry cannot hide an unblocked wrong sibling', () => {
+  const row = { type: 'credit_sale', amount: 500, customer: 'Ramesh', product: null };
+  const gold = { kind: 'entry', entries: [row, row] };
+  const held = { ...row, blocking: true };
+  const wrong = { ...row, amount: 50, blocking: false };
+  assert.equal(compare(gold, { kind: 'entry', entries: [held, wrong] }).silent, true);
+  assert.equal(compare(gold, { kind: 'entry', entries: [row, { ...wrong, blocking: true }] }).silent, false);
 });

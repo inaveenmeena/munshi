@@ -11,7 +11,7 @@ import { Readable } from 'node:stream';
 import { openDb } from './db.js';
 import { clearBook, fillDemo, hasDemo } from './demoData.js';
 import * as L from './ledger.js';
-import { understand } from './understand.js';
+import { understandBest } from './understand.js';
 import { answerQuery } from './answers.js';
 import { transcribe, speakStream, sarvamConfigured, shopKeyterms, SpeechError } from './speech.js';
 import { llmConfigured } from './brain.js';
@@ -125,6 +125,7 @@ route('GET', '/api/config', ({ req }) => ({
     message: llmConfigured() ? 'Claude Haiku reads questions and unclear entries; rules check it' : 'ANTHROPIC_API_KEY not set — rules-based understanding only',
   },
   allow_reset: ALLOW_RESET,
+  voice_lab: process.env.MUNSHI_VOICE_LAB === '1', // local test page, off by default
   demo: hasDemo(db),
   business_date: istDate(),
 }));
@@ -136,12 +137,15 @@ route('GET', '/api/snapshot', ({ url }) => {
 });
 route('POST', '/api/closes', async ({ req }) => [201, L.saveDayClose(db, await json(req))]);
 
+// Other recogniser guesses for the same words (best first). At most 3, each capped.
+const alts = (body) => (Array.isArray(body.alternatives) ? body.alternatives.slice(0, 3).filter((t) => typeof t === 'string').map((t) => t.slice(0, 800)) : []);
+
 route('POST', '/api/understand', async ({ req }) => {
   const body = await json(req);
   const text = String(body.text || '').trim();
   if (!text) throw new HttpError(400, 'empty', 'Nothing to understand');
   if (text.length > 800) throw new HttpError(400, 'too_long', 'Please say one or two entries at a time');
-  return understand(db, { text, context: body.context || {} });
+  return understandBest(db, { text, alternatives: alts(body), context: body.context || {} });
 });
 
 // Live preview while the shopkeeper is still speaking: rules only (no AI call, no cost), so
@@ -150,7 +154,7 @@ route('POST', '/api/understand/preview', async ({ req }) => {
   const body = await json(req);
   const text = String(body.text || '').trim().slice(0, 800);
   if (!text) return { kind: 'empty' };
-  return understand(db, { text, context: body.context || {}, useLlm: false });
+  return understandBest(db, { text, alternatives: alts(body), context: body.context || {}, useLlm: false });
 });
 
 route('POST', '/api/ask', async ({ req }) => {
@@ -349,7 +353,7 @@ async function handle(req, res) {
       }
       return send(res, 200, out);
     } catch (e) {
-      if (e instanceof L.LedgerError) return send(res, 400, { error: { code: e.code, message: e.message, field: e.field } });
+      if (e instanceof L.LedgerError) return send(res, e.advance ? 409 : 400, { error: { code: e.code, message: e.message, field: e.field, advance: e.advance } });
       if (e instanceof HttpError || e instanceof SpeechError) return send(res, e.status, { error: { code: e.code, message: e.message } });
       console.error('[munshi] unexpected error', e);
       return send(res, 500, { error: { code: 'server_error', message: 'Something went wrong — nothing was saved' } });

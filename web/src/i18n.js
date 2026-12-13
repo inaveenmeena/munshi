@@ -113,6 +113,8 @@ export const STR = {
   saveAll: s('सब सही है ({n})', 'Sab sahi hai ({n})', 'All correct ({n})', 'அனைத்தும் சரி ({n})'),
   online: s('ऑनलाइन', 'Online', 'Online', 'இணைப்பில்'),
   offline: s('ऑफ़लाइन', 'Offline', 'Offline', 'இணைப்பில்லை'),
+  storageFailed: s('फ़ोन में सेव नहीं हुआ। जगह जाँचें और फिर कोशिश करें।', 'Phone mein save nahi hua. Storage check karke phir koshish karein.', 'Could not save on this phone. Check storage and retry.', 'பதிவு சேமிக்கப்படவில்லை. இடத்தைச் சரிபார்த்து மீண்டும் முயலவும்.'),
+  syncRejected: s('कुछ एंट्री बही में नहीं गईं। फ़ोन में हैं।', 'Kuch entries bahi mein nahi gayi. Phone mein hain.', 'Some entries are still on this phone only.', 'சில பதிவுகள் இந்தப் போனில் மட்டுமே உள்ளன.'),
   pendingSync: s('{n} सेव बाकी', '{n} save baaki', '{n} to sync', '{n} நிலுவை'),
   syncedToast: s('{n} एंट्री सेव हो गईं', '{n} entries save ho gayin', '{n} entries synced', '{n} பதிவுகள் சேமிக்கப்பட்டன'),
   offlineBanner: s('इंटरनेट नहीं है। आप एंट्री कर सकते हैं — वे फ़ोन में रहेंगी और कनेक्शन आते ही सेव होंगी।', 'Internet nahi hai. Aap entry kar sakte hain — woh phone mein rahengi aur connection aate hi save hongi.', 'You are offline. Entries you confirm stay on this phone and save when you are back online.', 'இணையம் இல்லை. இணைந்ததும் பதிவுகள் சேமிக்கப்படும்.'),

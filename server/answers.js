@@ -3,7 +3,7 @@
 
 import * as L from './ledger.js';
 import { istDate, addDays, dateLabel } from './time.js';
-import { CATEGORY_LABEL } from './nlu/parse.js';
+import { CATEGORY_LABEL } from './nlu/patterns.js';
 
 export function inr(paise) {
   const r = paise / 100;
@@ -38,8 +38,9 @@ export function answerQuery(db, q, today = istDate()) {
   switch (q.intent) {
     case 'sales': {
       const s = L.summary(db, p.from, p.to);
+      const modes = L.salesByMode(db, p.from, p.to);
       if (q.mode) {
-        const m = L.salesByMode(db, p.from, p.to)[q.mode] || 0;
+        const m = modes[q.mode] || 0;
         const lab = q.mode === 'upi' ? { hi: 'UPI से', hinglish: 'UPI se', en: 'by UPI' } : { hi: 'नकद में', hinglish: 'nakad mein', en: 'in cash' };
         return {
           intent: q.intent, period: p, data: { summary: s, mode: q.mode, amount: m },
@@ -49,9 +50,9 @@ export function answerQuery(db, q, today = istDate()) {
       return {
         intent: q.intent, period: p, data: { summary: s },
         text: t(
-          `${P.hi} कुल बिक्री ${inr(s.total_sales)} हुई — नकद ${inr(s.cash_sales)}, उधार ${inr(s.credit_sales)}। ध्यान दें: बिक्री मुनाफ़ा नहीं है।`,
-          `${P.hinglish} total sale ${inr(s.total_sales)} hui — cash ${inr(s.cash_sales)}, udhaar ${inr(s.credit_sales)}. Dhyaan dein: sale munafa nahi hai.`,
-          `${P.en} total sales: ${inr(s.total_sales)} — cash ${inr(s.cash_sales)}, credit ${inr(s.credit_sales)}. Note: sales are not profit.`,
+          `${P.hi} कुल बिक्री ${inr(s.total_sales)} हुई — नकद ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, उधार ${inr(s.credit_sales)}। ध्यान दें: बिक्री मुनाफ़ा नहीं है।`,
+          `${P.hinglish} total sale ${inr(s.total_sales)} hui — cash ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, udhaar ${inr(s.credit_sales)}. Dhyaan dein: sale munafa nahi hai.`,
+          `${P.en} total sales: ${inr(s.total_sales)} — cash ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, credit ${inr(s.credit_sales)}. Note: sales are not profit.`,
         ),
       };
     }
@@ -182,7 +183,7 @@ export function answerQuery(db, q, today = istDate()) {
       };
     }
     case 'cash_in': {
-      const s = L.summary(db, p.from, p.to);
+      const s = L.cashSummary(db, p.from, p.to);
       return {
         intent: q.intent, period: p, data: { summary: s },
         text: t(
@@ -234,14 +235,15 @@ export function answerQuery(db, q, today = istDate()) {
     }
     case 'daily_summary':
     default: {
+      const modes = L.salesByMode(db, p.from, p.to);
       const s = L.summary(db, p.from, p.to);
       const low = L.lowStock(db);
       return {
         intent: 'daily_summary', period: p, data: { summary: s, low },
         text: t(
-          `${P.hi} का हिसाब: बिक्री ${inr(s.total_sales)} (नकद ${inr(s.cash_sales)}, उधार ${inr(s.credit_sales)}), वसूली ${inr(s.collections)}, खर्चा ${inr(s.expenses)}, माल ख़रीद ${inr(s.stock_purchases)}। कुल उधार बाकी ${inr(s.outstanding)}।${low.length ? ` ${low.length} सामान कम हैं।` : ''}`,
-          `${P.hinglish} ka hisaab: sale ${inr(s.total_sales)} (cash ${inr(s.cash_sales)}, udhaar ${inr(s.credit_sales)}), vasooli ${inr(s.collections)}, kharcha ${inr(s.expenses)}, maal kharid ${inr(s.stock_purchases)}. Total udhaar baaki ${inr(s.outstanding)}.${low.length ? ` ${low.length} samaan kam hain.` : ''}`,
-          `${P.en}: sales ${inr(s.total_sales)} (cash ${inr(s.cash_sales)}, credit ${inr(s.credit_sales)}), collections ${inr(s.collections)}, expenses ${inr(s.expenses)}, stock bought ${inr(s.stock_purchases)}. Outstanding credit ${inr(s.outstanding)}.${low.length ? ` ${low.length} items low.` : ''}`,
+          `${P.hi} का हिसाब: बिक्री ${inr(s.total_sales)} (नकद ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, उधार ${inr(s.credit_sales)}), वसूली ${inr(s.collections)}, खर्चा ${inr(s.expenses)}, माल ख़रीद ${inr(s.stock_purchases)}। कुल उधार बाकी ${inr(s.outstanding)}।${low.length ? ` ${low.length} सामान कम हैं।` : ''}`,
+          `${P.hinglish} ka hisaab: sale ${inr(s.total_sales)} (cash ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, udhaar ${inr(s.credit_sales)}), vasooli ${inr(s.collections)}, kharcha ${inr(s.expenses)}, maal kharid ${inr(s.stock_purchases)}. Total udhaar baaki ${inr(s.outstanding)}.${low.length ? ` ${low.length} samaan kam hain.` : ''}`,
+          `${P.en}: sales ${inr(s.total_sales)} (cash ${inr(modes.cash || 0)}, UPI ${inr(modes.upi || 0)}, credit ${inr(s.credit_sales)}), collections ${inr(s.collections)}, expenses ${inr(s.expenses)}, stock bought ${inr(s.stock_purchases)}. Outstanding credit ${inr(s.outstanding)}.${low.length ? ` ${low.length} items low.` : ''}`,
         ),
       };
     }

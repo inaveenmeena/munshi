@@ -12,7 +12,7 @@ const TTS_MODEL = process.env.SARVAM_TTS_MODEL || 'bulbul:v4-flash';
 // Pace is set so a typical line plays at "counter pace" (~5 syllables/s): quick
 // enough for a rush at the shop, still clear. All three are overridable via env.
 const TTS_SPEAKER = process.env.SARVAM_TTS_SPEAKER || 'vipul_hi_social';
-const TTS_PACE = Number(process.env.SARVAM_TTS_PACE || 1.3); // 0.5–2.0
+const TTS_PACE = Number(process.env.SARVAM_TTS_PACE || 1.15); // 0.5–2.0
 const TTS_PITCH = Number(process.env.SARVAM_TTS_PITCH || 0); // -0.5 (deeper) – 0.5
 
 export class SpeechError extends Error {
@@ -36,9 +36,13 @@ export function shopKeyterms(customers = [], products = [], max = 50) {
     if (t && !seen.has(t.toLowerCase()) && out.length < max) { seen.add(t.toLowerCase()); out.push(t); }
   };
   LEDGER_WORDS.forEach(add);
-  // items first (few, and misheard most), then customers; a big customer list is cut at the cap
-  for (const p of products) add(String(p.name).split(' (')[0]);
-  for (const c of customers) add(c.name);
+  // Customers and items take turns, so neither crowds the other out at the cap. Customers seen
+  // most recently go first: they are the names said at the counter today.
+  const people = [...customers].sort((a, b) => String(b.last_activity || '').localeCompare(String(a.last_activity || '')));
+  for (let i = 0; i < Math.max(people.length, products.length); i++) {
+    if (people[i]) add(people[i].name);
+    if (products[i]) add(String(products[i].name).split(' (')[0]);
+  }
   return out;
 }
 

@@ -220,3 +220,13 @@ test('fixing a price on a saved sale keeps every item, named ones not in the lis
   const moved = L.correctTransaction(shop, one.id, { payment_mode: 'upi' }, { request_id: 'fix-mode-one' }).transaction;
   assert.equal(moved.items[0].name, 'Bournvita');
 });
+
+test('large everyday expenses and broken number phrases require verification', async () => {
+  const { understand } = await import('../server/understand.js');
+  const shop = openDb(':memory:', { seed: false });
+  for (const text of ['8299 for phone recharge', 'बिजली भाई को 2000 दो फूल दिए।']) {
+    const r = await understand(shop, { text, useLlm: false });
+    assert.ok(r.proposals[0].issues.some(i => i.blocking && i.field === 'amount'), text);
+  }
+  shop.close();
+});

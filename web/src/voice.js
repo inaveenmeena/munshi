@@ -5,6 +5,8 @@
 //   3. 'none'    — no live speech; the user types or taps demo phrases.
 //  Output: Sarvam TTS via server when configured, else browser speechSynthesis.
 
+import { DEFAULT_FILTERS, micConstraints, buildChain } from './voice/filters.js';
+
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export function pickEngine(config) {
@@ -13,6 +15,10 @@ export function pickEngine(config) {
   if (SR) return 'browser';
   return 'none';
 }
+
+// The app's Sarvam setting, chosen in Voice Lab: codemix keeps English words (PhonePe, Maggi) in
+// Latin script; balanced trades a little speed for steadier words. Voice Lab passes its own.
+const SARVAM_DEFAULT = { mode: 'codemix', stream: 'balanced' };
 
 export const ENGINE_LABEL = {
   sarvam: 'Live speech · Sarvam AI',
@@ -28,9 +34,10 @@ export const ENGINE_LABEL = {
  */
 export function listen(engine, lang, cb, opts = {}) {
   const manual = !!opts.manual;
-  if (engine === 'browser') return listenBrowser(lang, cb, manual);
+  const tailMs = opts.tailMs ?? STOP_TAIL_MS;
+  if (engine === 'browser') return listenBrowser(lang, cb, manual, tailMs, opts.alternatives ?? 3);
   // Tamil still goes through the upload path: it also needs an English rendering for the parser
-  if (engine === 'sarvam') return lang === 'ta-IN' ? listenSarvam(lang, cb, manual) : listenStream(lang, cb, manual);
+  if (engine === 'sarvam') return lang === 'ta-IN' ? listenSarvam(lang, cb, manual) : listenStream(lang, cb, manual, tailMs, opts.filters || DEFAULT_FILTERS, opts.sarvam || SARVAM_DEFAULT);
   cb.onError('Live speech not available here. Please type, or use a Demo phrase.');
   cb.onEnd();
   return { stop() {}, abort() {} };
@@ -44,6 +51,8 @@ const PAUSE_FAST_MS = 700; // the sentence ended on how they paid or on "rupaye"
 const WAIT_FOR_SPEECH_MS = 8000;
 const MAX_TURN_MS = 30000;
 const MANUAL_MAX_MS = 90000; // tap-to-stop: a forgotten mic still closes
+// After a tap on Stop, keep listening this long: people tap as the last word leaves their mouth.
+const STOP_TAIL_MS = 500;
 // A bare number at the end is usually the amount, i.e. the end of a sale ("doodh 30"), so it
 // gets the normal pause, not the long one.
 const UNFINISHED = /(\b(aur|and|phir|fir|ka|ki|ke|ko|se|mein|me|wala|wali|matlab|yaani|um+|uh+|hmm+)|और|का|की|के|को|से|में)[\s.,।]*$/i;
@@ -55,14 +64,14 @@ export const pauseFor = (text) => {
   return PAUSE_DONE_MS;
 };
 
-function listenBrowser(lang, cb, manual = false) {
+function listenBrowser(lang, cb, manual = false, tailMs = 0, alternatives = 1) {
   const rec = new SR();
   rec.lang = lang || 'hi-IN';
   rec.interimResults = true;
   // continuous: Chrome would otherwise end the turn at the first short pause.
   // We decide when the turn is over (pauseFor), not the browser.
   rec.continuous = true;
-  rec.maxAlternatives = 1;
+  rec.maxAlternatives = alternatives; // the server checks alternative guesses for conflicts
   let finalText = '';
   let heard = '';
   let carried = ''; // words from before a browser restart
@@ -71,7 +80,18 @@ function listenBrowser(lang, cb, manual = false) {
   let stopping = false;
   let restarts = 0;
   let endTimer;
+  let tailTimer;
+  let segs = []; // this session's results, each [best guess, other guesses...]
   const t0 = performance.now();
+  // Whole-sentence variants: swap one result for one of its other guesses at a time.
+  const variants = (best) => {
+    const out = [];
+    segs.forEach((s, i) => s.slice(1).forEach((g) => {
+      const v = (carried + segs.map((x, k) => (k === i ? g : x[0])).join(' ')).replace(/\s+/g, ' ').trim();
+      if (v && v !== best && !out.includes(v)) out.push(v);
+    }));
+    return out.slice(0, 3);
+  };
   const stop = () => { stopping = true; clearTimeout(endTimer); clearTimeout(maxTimer); try { rec.stop(); } catch {} };
   const turnMs = manual ? MANUAL_MAX_MS : MAX_TURN_MS;
   const arm = (ms) => { if (manual) return; clearTimeout(endTimer); endTimer = setTimeout(stop, ms); };
@@ -80,8 +100,10 @@ function listenBrowser(lang, cb, manual = false) {
   rec.onresult = (e) => {
     let interim = '';
     finalText = '';
+    segs = [];
     for (let i = 0; i < e.results.length; i++) {
       const r = e.results[i];
+      segs.push(Array.from(r, (a) => a.transcript.trim()).filter(Boolean));
       if (r.isFinal) finalText += r[0].transcript + ' ';
       else interim += r[0].transcript;
     }
@@ -106,23 +128,23 @@ function listenBrowser(lang, cb, manual = false) {
     if (ended) return;
     // The browser sometimes ends on its own (long quiet, Android). Keep listening unless we
     // stopped it, it failed, or the turn ran out of time.
-    if (!stopping && !errored && (manual || restarts < 3) && performance.now() - t0 < turnMs) {
+    if (!stopping && !tailTimer && !errored && (manual || restarts < 3) && performance.now() - t0 < turnMs) {
       restarts++;
       carried = heard ? heard + ' ' : '';
       finalText = '';
       try { rec.start(); return; } catch { /* fall through */ }
     }
     ended = true;
-    clearTimeout(endTimer); clearTimeout(maxTimer);
+    clearTimeout(tailTimer); clearTimeout(endTimer); clearTimeout(maxTimer);
     const t = (heard || finalText).trim();
-    if (t) cb.onFinal({ text: t, language: rec.lang, engine: 'browser' });
+    if (t) cb.onFinal({ text: t, language: rec.lang, engine: 'browser', alternatives: variants(t) });
     else if (!errored) cb.onError('Kuch sunai nahi diya — dobara boliye.');
     cb.onEnd();
   };
-  try { rec.start(); } catch (e) { cb.onError('Could not start microphone: ' + e.message); cb.onEnd(); }
+  try { rec.start(); } catch (e) { ended = true; clearTimeout(endTimer); clearTimeout(maxTimer); cb.onError('Could not start microphone: ' + e.message); cb.onEnd(); }
   return {
-    stop,
-    abort() { stopping = true; clearTimeout(endTimer); clearTimeout(maxTimer); ended = true; try { rec.abort(); } catch {} cb.onEnd(); },
+    stop() { if (stopping || tailTimer) return; if (tailMs > 0) tailTimer = setTimeout(stop, tailMs); else stop(); },
+    abort() { stopping = true; clearTimeout(tailTimer); clearTimeout(endTimer); clearTimeout(maxTimer); ended = true; try { rec.abort(); } catch {} cb.onEnd(); },
   };
 }
 
@@ -180,13 +202,15 @@ function listenSarvam(lang, cb, manual = false) {
 // realtime engine), words appear while talking, and the final text arrives a few hundred ms
 // after the pause instead of after an upload. If the stream cannot start or breaks, the audio
 // already captured here is sent the old way (/api/stt), so the turn is never lost.
-function listenStream(lang, cb, manual = false) {
+function listenStream(lang, cb, manual = false, tailMs = 0, filters = DEFAULT_FILTERS, sarvam = {}) {
   let ws;
   let stream;
   let ac;
   let node;
+  let chain;
   let level = null;
   let timer;
+  let tailTimer;
   let aborted = false;
   let stopped = false;
   let finished = false;
@@ -199,6 +223,7 @@ function listenStream(lang, cb, manual = false) {
     clearTimeout(timer);
     level?.stop();
     try { node?.disconnect(); } catch {}
+    chain?.destroy();
     ac?.close().catch(() => {});
     stream?.getTracks().forEach((t) => t.stop());
   };
@@ -224,22 +249,33 @@ function listenStream(lang, cb, manual = false) {
     cb.onEnd();
   };
   const ctrl = {
-    stop() {
+    // Audio keeps streaming through the tail, so a last word said at the tap still arrives.
+    stop() { if (!stopped && !finished && !tailTimer) tailTimer = setTimeout(ctrl.end, tailMs); },
+    end() {
       if (stopped || finished) return;
       stopped = true;
       release();
       if (ws?.readyState === WebSocket.OPEN) {
+        flushAudio();
         ws.send(JSON.stringify({ type: 'end' }));
         cb.onInterim(heard || '…');
         timer = setTimeout(fallback, 5000); // the final never came
       } else fallback();
     },
-    abort() { aborted = true; done(); },
+    abort() { aborted = true; clearTimeout(tailTimer); done(); },
   };
 
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}/api/stt/stream?lang=${encodeURIComponent(code)}`);
+  const extra = (sarvam.mode ? `&mode=${sarvam.mode}` : '') + (sarvam.stream ? `&stream=${sarvam.stream}` : '');
+  ws = new WebSocket(`${proto}//${location.host}/api/stt/stream?lang=${encodeURIComponent(code)}${extra}`);
   ws.binaryType = 'arraybuffer';
+  // Capture can start before the socket opens. Send the beginning of the utterance exactly once.
+  let sent = 0;
+  const flushAudio = () => {
+    if (finished || ws.readyState !== WebSocket.OPEN) return;
+    while (sent < pcm.length) ws.send(pcm[sent++].buffer);
+  };
+  ws.onopen = flushAudio;
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
@@ -257,25 +293,27 @@ function listenStream(lang, cb, manual = false) {
   };
   ws.onclose = () => { if (!finished && stopped) fallback(); };
 
-  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }).then((s) => {
-    if (aborted) { s.getTracks().forEach((t) => t.stop()); return; }
+  navigator.mediaDevices.getUserMedia(micConstraints(filters)).then(async (s) => {
+    if (aborted || stopped || finished) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s;
-    ac = new AudioContext();
+    ac = new AudioContext(filters.rnnoise ? { sampleRate: 48000 } : undefined); // RNNoise works at 48 kHz
     rate = ac.sampleRate;
     const src = ac.createMediaStreamSource(stream);
+    chain = await buildChain(ac, src, filters);
+    if (aborted || stopped || finished) { release(); return; }
     // ScriptProcessor is old but needs no extra module file and runs everywhere we ship
-    node = ac.createScriptProcessor(4096, 1, 1);
+    node = ac.createScriptProcessor(2048, 1, 1);
     node.onaudioprocess = (e) => {
       if (stopped || finished) return;
-      const chunk = to16k(e.inputBuffer.getChannelData(0), rate);
+      const chunk = to16k(chain.process(e.inputBuffer.getChannelData(0)), rate);
       pcm.push(chunk);
-      if (ws.readyState === WebSocket.OPEN) ws.send(chunk.buffer);
+      flushAudio();
     };
-    src.connect(node);
+    chain.last.connect(node);
     node.connect(ac.destination); // silent: the output buffer is left empty
     cb.onInterim('');
-    if (!manual) level = watchSilence(stream, () => ctrl.stop(), () => heard);
-    timer = setTimeout(() => ctrl.stop(), manual ? MANUAL_MAX_MS : MAX_TURN_MS);
+    if (!manual) level = watchSilence(stream, () => ctrl.end(), () => heard);
+    timer = setTimeout(() => ctrl.end(), manual ? MANUAL_MAX_MS : MAX_TURN_MS);
   }).catch((e) => {
     done(() => cb.onError(e.name === 'NotAllowedError'
       ? 'Microphone ki permission nahi mili. Browser settings mein allow karein, ya type karein.'

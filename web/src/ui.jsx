@@ -267,26 +267,6 @@ export function Toaster({ children, labels = { undo: 'Undo', edit: 'Edit' } }) {
 }
 
 // ---------------------------------------------------------------- motion helpers
-/** Counts up to a number with an ease-out, like the design's sales total. */
-export function useCountUp(to, dur = 1000) {
-  const [v, setV] = useState(0);
-  const from = useRef(0);
-  useEffect(() => {
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) { setV(to); from.current = to; return undefined; }
-    const start = from.current; const t0 = performance.now(); let raf;
-    const step = (now) => {
-      const k = Math.min(1, (now - t0) / dur); const e = 1 - Math.pow(1 - k, 3);
-      const cur = Math.round(start + (to - start) * e);
-      setV(cur); from.current = cur;
-      if (k < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [to, dur]);
-  return v;
-}
-
 /** Smooth path through points scaled to a w×h box. */
 // max: share one scale between two lines; slots: the line spans only the first vals.length of slots
 export function sparkPath(vals, w = 300, h = 64, { max, slots = vals.length } = {}) {

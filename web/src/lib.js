@@ -4,6 +4,7 @@ export const inr = (paise) => {
   const r = (paise || 0) / 100;
   return (r < 0 ? '−₹' : '₹') + Math.abs(r).toLocaleString('en-IN', { maximumFractionDigits: r % 1 ? 2 : 0 });
 };
+export const balanceText = (t, paise) => t(paise < 0 ? 'advance' : 'owes') + ' ' + inr(Math.abs(paise));
 export const inrR = (rupees) => inr(Math.round((rupees || 0) * 100));
 export const rid = () => 'req_' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2));
 export const istToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -33,14 +34,14 @@ export const itemsLine = (items = [], max = 2) => {
 
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('munshi.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('munshi.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
+  set(k, v) { try { localStorage.setItem('munshi.' + k, JSON.stringify(v)); return true; } catch { return false; } },
 };
 
 export class ApiError extends Error {
   constructor(message, { code, network = false, status } = {}) { super(message); this.code = code; this.network = network; this.status = status; }
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, confirmAdvance } = {}) {
   let res;
   try {
     res = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -48,6 +49,10 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw new ApiError('No connection', { network: true });
   }
   const data = await res.json().catch(() => ({}));
+  const advance = data?.error?.advance;
+  if (res.status === 409 && advance && confirmAdvance && await confirmAdvance(advance)) {
+    return api(path, { method, body: { ...body, confirmedAdvance: advance.key } });
+  }
   if (!res.ok) throw new ApiError(data?.error?.message || `Error ${res.status}`, { code: data?.error?.code, status: res.status });
   return data;
 }
@@ -59,27 +64,33 @@ export async function api(path, { method = 'GET', body } = {}) {
 
 const QKEY = 'queue';
 export const queued = () => store.get(QKEY, []);
-export function enqueue(item) { store.set(QKEY, [...queued().filter((q) => q.body.request_id !== item.body.request_id), item]); }
+export function enqueue(item) {
+  try {
+    const items = JSON.parse(localStorage.getItem('munshi.' + QKEY) ?? '[]');
+    return store.set(QKEY, [...items.filter(q => q.body.request_id !== item.body.request_id), item]);
+  } catch { return false; }
+}
 
-/** Try every queued entry. Returns { saved: [...], failed: [...] }. */
-export async function flushQueue() {
-  const items = queued();
-  const saved = []; const failed = []; const keep = [];
-  for (const it of items) {
+// Transient failures retry automatically. Keep refusals for an explicit retry.
+export async function flushQueue({ retry = false, confirmAdvance } = {}) {
+  const saved = [], failed = [];
+  for (const it of queued()) {
+    if (it.rejected && !retry) continue;
     try {
-      const res = await api(it.path, { method: 'POST', body: it.body });
+      const res = await api(it.path, { method: 'POST', body: it.body, confirmAdvance: retry ? confirmAdvance : undefined });
       saved.push({ ...it, res });
     } catch (e) {
-      if (e.network) keep.push(it);
-      else failed.push({ ...it, error: e.message });
+      if (e.network || e.status >= 500 || [408, 429].includes(e.status)) break;
+      failed.push({ ...it, error: e.message });
     }
   }
-  // Re-read the queue: entries added while we were sending must survive. Drop only
-  // the ones this pass settled (saved, or refused by the server).
-  const done = new Set([...saved, ...failed].map((it) => it.body.request_id));
-  const left = queued().filter((q) => !done.has(q.body.request_id));
-  store.set(QKEY, left);
-  return { saved, failed, pending: left.length };
+  const done = new Set(saved.map(it => it.body.request_id));
+  const refused = new Set(failed.map(it => it.body.request_id));
+  // Re-read after await so new entries survive.
+  const left = queued().filter(q => !done.has(q.body.request_id))
+    .map(q => refused.has(q.body.request_id) ? { ...q, rejected: true } : q);
+  if (done.size || refused.size) store.set(QKEY, left);
+  return { saved, failed, pending: queued().length };
 }
 
 /** Short vibration on Android (ignored elsewhere): confirms actions in a noisy shop. */

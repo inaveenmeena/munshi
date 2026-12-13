@@ -94,10 +94,10 @@ test('spoken self-correction uses the last amount and says so', () => {
   assert.ok(p.issues.some((i) => i.code === 'amount_corrected' && !i.blocking));
 });
 
-test('goods to a named customer with no payment word is udhaar, with a switch, never a question', () => {
+test('goods to a named customer with no payment word requires a direction check', () => {
   const [p] = parse('Imran ne 150 ka saman liya').proposals;
   assert.equal(p.type, 'credit_sale');
-  assert.ok(p.issues.some((i) => i.code === 'type_assumed' && !i.blocking));
+  assert.ok(p.issues.some((i) => i.code === 'type_assumed' && i.blocking));
 });
 
 test('unknown customer is proposed as a new khata (not silently created)', () => {
@@ -365,12 +365,12 @@ test('a bare amount at the counter is a sale, saved without a question', () => {
   assert.equal(q.type, null, '"diye" could be paying a supplier: not guessed');
 });
 
-test('a person and an amount with no verb is udhaar, with a switch to "paise aaye"', () => {
+test('a person and an amount with no verb asks udhaar or repayment', () => {
   const [p] = parse('Ramesh 300').proposals;
   assert.equal(p.type, 'credit_sale');
   assert.equal(p.customer.name, 'Ramesh');
   const sw = p.issues.find((i) => i.code === 'type_assumed');
-  assert.equal(sw.blocking, false);
+  assert.equal(sw.blocking, true);
   assert.deepEqual(sw.options, ['credit_sale', 'collection']);
 });
 
@@ -576,4 +576,77 @@ test('Maal page modes: "Maal aaya" adds every count, "Ginti" sets it unless the 
   assert.equal(parse('Maggi 20', { stock: 'count' }).proposals[0].type, 'stock_set');
   assert.equal(parse('20 Maggi aaye', { stock: 'count' }).proposals[0].type, 'stock_add');
   assert.equal(parse('Maggi 20', {}).proposals[0].type, 'cash_sale', 'off the Maal page it is still a sale');
+});
+
+test('voice resolves direction without inventing another transaction', () => {
+  const pending = parse('Ramesh 500').proposals[0];
+  assert.equal(pending.issues.find(i => i.field === 'type')?.blocking, true);
+  for (const [text, type] of [['wapas', 'collection'], ['paise aaye', 'collection'], ['udhaar', 'credit_sale']]) {
+    assert.equal(parse(text, { pending }).fill?.type, type);
+  }
+  assert.ok(parse('Deepak ne 250 udhaar liya').proposals[0].issues.some(i => i.field === 'customer' && i.blocking));
+});
+
+test('stock dictation is all or nothing when an item or count is missing', () => {
+  for (const text of ['Besan mara aur Maggi 7', 'Maggi 5 aur zorko 9', 'एंड ए 30 और आ गए।', 'Maggi 20 aur atta']) {
+    assert.equal(parse(text, { stock: 'count' }).kind, 'clarify', text);
+  }
+  assert.equal(parse('Maggi 20 aur aa gaye', { stock: 'count' }).proposals[0].type, 'stock_add');
+});
+
+test('payment corrections change one bill and never invent a sale', () => {
+  for (const [text, mode] of [['cash nahi, UPI tha', 'upi'], ['UPI nahi cash tha', 'cash'], ['कैश नहीं यूपीआई था', 'upi']]) {
+    assert.equal(parse(text, { bill: true }).mode, mode);
+    assert.equal(parse(text).kind, 'clarify');
+    const r = parse('350 ' + text);
+    assert.equal(r.proposals.length, 1);
+    assert.equal(r.proposals[0].payment_mode, mode);
+    assert.equal(r.proposals[0].amount, 350);
+  }
+});
+
+test('a correction cannot become a new transaction or absorb another customer', () => {
+  assert.equal(parse('nahi 200').kind, 'clarify');
+  const pending = { type: 'collection', amount: 300, issues: [] };
+  assert.equal(parse('nahi do sau', { pending }).fill.amount, 200);
+  assert.equal(parse('cancel', { pending }).command, 'cancel');
+  pending.issues.push({ field: 'amount', blocking: true });
+  assert.notEqual(parse('Mohan ne 100 diye', { pending }).kind, 'fill');
+  assert.equal(parse('Ravi ne 200 diye, Sita ne nahi diye').kind, 'clarify');
+});
+
+test('a pause before correcting money cannot release the original amount', () => {
+  for (const text of ['Ramesh ne 500 udhaar liya, nahi 200', 'Ramesh ne 500 udhaar liya, sorry, 200', 'Ramesh ne 500 udhaar liya, nahi do sau']) {
+    const r = parse(text);
+    assert.equal(r.proposals.length, 1, text);
+    assert.equal(r.proposals[0].amount, 200);
+    assert.equal(r.proposals[0].type, 'credit_sale');
+  }
+  assert.equal(parse('Ramesh 300 udhaar nahi cash tha').kind, 'clarify');
+});
+
+test('a price after weighed goods stays money when spoken in words', () => {
+  for (const [text, amount, quantity] of [
+    ['ek kilo suji paintaalees nakad', 45, 1],
+    ['kali mirch 50 gram saath online', 60, 50],
+    ['2 kilo dal pachaas cash', 50, 2],
+    ['laung 25 gram sattar UPI', 70, 25],
+  ]) {
+    const p = parse(text).proposals[0];
+    assert.equal(p.amount, amount, text);
+    assert.equal(p.quantity, quantity, text);
+  }
+  assert.deepEqual(num('uske saath online'), []);
+});
+
+import { buildEnv } from '../scripts/synth/score.js';
+test('number words after ₹, "for" and a count are prices, never the count', () => {
+  const shop = buildEnv(); // has Haldi, Parle-G, eggs and Usha
+  const read = (t) => { const p = parseUtterance(t, shop()).proposals?.[0]; return [p?.amount ?? null, p?.quantity ?? p?.items?.[0]?.quantity ?? null]; };
+  assert.deepEqual(read('haldi teen ₹nabbe ka'), [90, 3]);
+  assert.deepEqual(read('haldi 8 ₹do sau chaalees ka'), [240, 8]);
+  assert.deepEqual(read('parle g 6 ₹saath ka'), [60, 6]);
+  assert.deepEqual(read('ande 1 saat ka'), [7, 1]); // was ₹1, saved without asking
+  assert.deepEqual(read('Usha bought 1 eggs for saat on credit'), [7, 1]);
+  assert.equal(parseUtterance('uske saath ka kaam', shop()).proposals?.length ?? 0, 0); // "with him"
 });

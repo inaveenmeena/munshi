@@ -23,8 +23,8 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
   if (step === 0) {
     return (
       <div className="night mx-auto flex min-h-dvh max-w-[480px] flex-col px-6 pt-[max(24px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
-        <Logo white className="h-6 self-start animate-in" alt="Munshi" />
-        <div className="flex flex-1 flex-col items-center justify-center gap-8 py-8">
+        <Logo white className="h-[clamp(42px,13vw,58px)] max-w-full self-center object-contain animate-in" alt="Munshi" />
+        <div className="flex flex-1 flex-col items-center justify-center gap-6 py-6">
           <Orb on><Bars live color="var(--color-lime)" /></Orb>
           <h1 className="m-0 animate-in text-center text-[2.5rem] leading-[1.04] font-extrabold tracking-[-.035em] text-balance [animation-delay:.15s]">
             {L({ en: 'Say the sale.', hi: 'बिक्री बोलिए।', hinglish: 'Sale boliye.' })}<br /><span className="text-lime">{L({ en: 'Munshi keeps the books.', hi: 'हिसाब मुंशी रखेगा।', hinglish: 'Hisaab Munshi rakhega.' })}</span>
@@ -100,7 +100,8 @@ export function Onboarding({ lang, setLang, shop, setShop, onDone }) {
         <div className="flex flex-1 gap-1.5" aria-label={`${step} / 4`}>{[1, 2, 3, 4].map((i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full transition-colors', i <= step ? 'bg-forest' : 'bg-line-2')} />)}</div>
         <button type="button" onClick={finish} className="h-11 rounded-full border-0 bg-transparent px-2 text-[0.9375rem] font-semibold text-sub">{L({ en: 'Skip', hi: 'छोड़ें', hinglish: 'Skip' })}</button>
       </div>
-      <div key={step} className="flex flex-1 animate-in flex-col gap-2 pt-8">
+      <Logo className="mt-4 h-[clamp(32px,10vw,44px)] max-w-full self-center object-contain" />
+      <div key={step} className="flex flex-1 animate-in flex-col gap-2 pt-5">
         <h1 className="m-0 text-[1.875rem] leading-[1.08] font-extrabold tracking-[-.035em]">{steps.title}</h1>
         <p className="m-0 pb-5 text-[1rem] text-sub">{steps.sub}</p>
         {steps.body}

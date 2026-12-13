@@ -11,6 +11,7 @@
 //                     both drop out of every total. Nothing is deleted.
 // Revenue is never labelled profit: we have no cost-of-goods data.
 
+import { advanceIssue } from './advance.js';
 import { newId, tx, TXN_TYPES } from './db.js';
 import { istDate, addDays, isYmd } from './time.js';
 
@@ -124,9 +125,21 @@ function customerNamed(db, name) {
   return db.prepare('SELECT id FROM customers WHERE removed_at IS NULL AND lower(name) = lower(?)').get(clean) || null;
 }
 
-/** The customer with this name, created if there is none: a typed name never splits one khata in two. */
-function customerFor(db, name) {
-  return customerNamed(db, name)?.id || createCustomer(db, { name }).id;
+// Check after the write lock is acquired, and after reversing the old row on corrections.
+function entryCustomer(db, v, confirmedAdvance) {
+  if (!NEEDS_CUSTOMER.has(v.type) && v.type !== 'cash_sale') return null;
+  const name = v.new_customer_name?.trim().replace(/\s+/g, ' ');
+  const id = v.customer_id || (name && customerNamed(db, name)?.id);
+  if (v.type === 'collection') {
+    const customer = id ? { ...getCustomer(db, id), status: 'matched' } : { name, status: 'new' };
+    const issue = advanceIssue({ type: v.type, customer, amount: v.amount_paise / 100 });
+    if (issue && issue.key !== confirmedAdvance) {
+      const error = new LedgerError(issue.code, issue.message.hinglish, 'amount');
+      error.advance = issue;
+      throw error;
+    }
+  }
+  return id || (name ? createCustomer(db, { name }).id : null);
 }
 
 export function createCustomer(db, { name, aliases = [], note = null, phone = null }) {
@@ -138,6 +151,16 @@ export function createCustomer(db, { name, aliases = [], note = null, phone = nu
   db.prepare('INSERT INTO customers (id,name,aliases,note,phone,is_sample,created_at) VALUES (?,?,?,?,?,0,?)')
     .run(id, titleCase(clean), JSON.stringify(aliases), note, phone, nowIso());
   return getCustomer(db, id);
+}
+
+/** Voice heard "Rajo" and the shopkeeper picked Raju: keep "Rajo" so next time it matches at once. */
+function learnAlias(db, id, heard) {
+  const name = clip(String(heard).trim(), 40);
+  const c = db.prepare('SELECT name, aliases FROM customers WHERE id=?').get(id);
+  if (!c || name.length < 3) return;
+  const aliases = parseJson(c.aliases, []);
+  if ([c.name, ...aliases].some((a) => a.toLowerCase() === name.toLowerCase())) return;
+  db.prepare('UPDATE customers SET aliases=? WHERE id=?').run(JSON.stringify([...aliases, name].slice(-12)), id);
 }
 
 /** Edit a customer's name, note and number. A changed name stays as an alias so voice still finds them. */
@@ -353,10 +376,11 @@ export function learnedPrices(db) {
  * The usual size of an entry of this kind (median of the last 200, rupees), or null with fewer
  * than `min` to go on. Expenses are compared within their category (rent is not tea).
  */
-export function typicalAmount(db, type, category = null, min = 8) {
+export function typicalAmount(db, type, category = null, min = 8, customerId = null) {
   const rows = db.prepare(`SELECT amount_paise FROM transactions
      WHERE type = ? AND reversed_by_id IS NULL AND amount_paise > 0 AND (? IS NULL OR category = ?)
-     ORDER BY created_at DESC LIMIT 200`).all(type, category, category).map((r) => r.amount_paise).sort((a, b) => a - b);
+       AND (? IS NULL OR customer_id = ?)
+     ORDER BY created_at DESC LIMIT 200`).all(type, category, category, customerId, customerId).map((r) => r.amount_paise).sort((a, b) => a - b);
   if (rows.length < min) return null;
   return rows[Math.floor(rows.length / 2)] / 100;
 }
@@ -586,12 +610,10 @@ export function createTransaction(db, input, { today } = {}) {
   const v = priceEntry(db, validateEntry(db, input, today), input);
   if (v.amount_paise > MAX_PAISE) throw new LedgerError('amount_too_large', 'Amount is above ₹1 crore — please check', 'amount');
   return tx(db, () => {
-    let customer_id = v.customer_id;
-    if (!customer_id && v.new_customer_name && (NEEDS_CUSTOMER.has(v.type) || v.type === 'cash_sale')) {
-      customer_id = customerFor(db, v.new_customer_name);
-    }
+    const customer_id = entryCustomer(db, v, input.confirmedAdvance);
     const id = newId('txn');
     insertEntry(db, id, input.request_id, v, customer_id, { bill_no: nextBillNo(db) });
+    if (customer_id && input.heard_name) learnAlias(db, customer_id, input.heard_name);
     const { stocks, skipped } = applyStock(db, v, id);
     return {
       transaction: getTransaction(db, id), duplicate: false, ...balanceFor(db, customer_id),
@@ -683,7 +705,7 @@ export function reverseTransaction(db, id, { request_id, reason } = {}) {
  * Correct an entry: reverse the original and save a new entry that points back
  * to it via correction_of_id. History is never silently overwritten.
  */
-export function correctTransaction(db, id, changes, { request_id, reason } = {}) {
+export function correctTransaction(db, id, changes, { request_id, reason, confirmedAdvance } = {}) {
   if (!request_id) throw new LedgerError('request_id_required', 'request_id is required', 'request_id');
   const dup = db.prepare('SELECT * FROM transactions WHERE request_id=?').get(request_id);
   if (dup) return { transaction: getTransaction(db, dup.id), duplicate: true, ...balanceFor(db, dup.customer_id) };
@@ -713,8 +735,7 @@ export function correctTransaction(db, id, changes, { request_id, reason } = {})
   return tx(db, () => {
     reverseInner(db, orig, `${request_id}:rev`, reason || 'Correction');
     const nid = newId('txn');
-    let customer_id = v.customer_id;
-    if (!customer_id && v.new_customer_name) customer_id = customerFor(db, v.new_customer_name);
+    const customer_id = entryCustomer(db, v, confirmedAdvance);
     insertEntry(db, nid, request_id, v, customer_id, { correction_of_id: orig.id, reason: reason || null, bill_no: orig.bill_no ?? nextBillNo(db) });
     applyStock(db, v, nid);
     return { transaction: getTransaction(db, nid), original: getTransaction(db, orig.id), duplicate: false, ...balanceFor(db, customer_id) };
@@ -812,6 +833,15 @@ export function customerActivity(db, customerId, from, to) {
 }
 
 /** Cash sales split by payment mode (cash vs UPI) for a date range (paise). */
+export function cashSummary(db, from, to) {
+  const r = db.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN type='cash_sale' THEN amount_paise END),0) AS cash_sales,
+      COALESCE(SUM(CASE WHEN type='collection' THEN amount_paise END),0) AS collections,
+      COALESCE(SUM(CASE WHEN type IN ('expense','stock_purchase') THEN amount_paise END),0) AS cash_out
+    FROM transactions WHERE business_date BETWEEN ? AND ? AND payment_mode='cash' AND ${ACTIVE}`).get(from, to);
+  return { ...r, cash_in: r.cash_sales + r.collections };
+}
+
 export function salesByMode(db, from, to) {
   const rows = db.prepare(`SELECT payment_mode AS mode, COALESCE(SUM(amount_paise),0) AS amount_paise
     FROM transactions WHERE type='cash_sale' AND business_date BETWEEN ? AND ? AND ${ACTIVE} GROUP BY 1`).all(from, to);

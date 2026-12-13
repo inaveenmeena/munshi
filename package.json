@@ -18,11 +18,15 @@
     "synth": "node scripts/synth/generate.js",
     "synth:score": "node --disable-warning=ExperimentalWarning scripts/synth/score.js",
     "synth:stress": "node --disable-warning=ExperimentalWarning scripts/synth/stress.js",
+    "synth:replay": "node scripts/synth/replay.js",
+    "synth:counter": "node scripts/synth/counter.js",
+    "synth:misses": "node --disable-warning=ExperimentalWarning scripts/synth/misses.js",
     "synth:fresh": "node --disable-warning=ExperimentalWarning scripts/synth/score.js --dir test/fixtures --split samajh-fresh",
     "synth:roundtrip": "node --env-file=.env --disable-warning=ExperimentalWarning scripts/synth/roundtrip.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "sarvamai": "^1.1.23",
     "ws": "^8.23.1"
   },

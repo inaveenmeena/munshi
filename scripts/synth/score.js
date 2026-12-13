@@ -6,7 +6,9 @@
 //   exact     every field the label sets matches (type, amount, customer, item,
 //             quantity, and payment mode or expense category where they apply)
 //   autosave  exact, and the parser did not hold the entry back with a question:
-//             what the shopkeeper actually feels at the counter
+//             parser only, before history checks and bill review
+//   silent    a wrong proposal without a parser question. No transactions are saved.
+//             The costly failure; asking more is fine, this should be ~0
 // Broken down by intent, style, policy rows and noise, plus each field on its own.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -20,8 +22,7 @@ import { PRODUCTS, CUSTOMERS } from './lexicon.js';
 const TODAY = '2026-11-30';
 
 /** A fresh in-memory shop holding the generator's items and customers. */
-export function buildEnv() {
-  const db = openDb(':memory:', { seed: false });
+export function buildEnv(db = openDb(':memory:', { seed: false })) {
   const now = new Date().toISOString();
   const insC = db.prepare('INSERT INTO customers (id,name,aliases,note,is_sample,created_at) VALUES (?,?,?,?,0,?)');
   for (const c of CUSTOMERS) insC.run(newId('cus'), c.name, JSON.stringify([c.dev]), null, now);
@@ -62,16 +63,18 @@ export function predicted(r) {
 
 const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : a === b);
 
-/** Field-by-field comparison. Returns {exact, autosave, wrong: [field...]} */
+const held = (pred) => pred.kind !== 'entry' || pred.entries.every((e) => e.blocking);
+
+/** Field-by-field comparison. Returns {exact, autosave, silent, wrong: [field...]} */
 export function compare(gold, pred) {
   if (gold.kind === 'query') {
     const ok = pred.kind === 'query';
-    return { exact: ok, autosave: ok, wrong: ok ? [] : ['kind'] };
+    return { exact: ok, autosave: ok, silent: !ok && !held(pred), wrong: ok ? [] : ['kind'] };
   }
-  if (pred.kind !== 'entry') return { exact: false, autosave: false, wrong: ['kind'] };
-  if (pred.entries.length !== gold.entries.length) return { exact: false, autosave: false, wrong: ['count'] };
+  if (pred.kind !== 'entry') return { exact: false, autosave: false, silent: false, wrong: ['kind'] };
+  if (pred.entries.length !== gold.entries.length) return { exact: false, autosave: false, silent: !held(pred), wrong: ['count'] };
   const wrong = [];
-  let blocking = false;
+  let blocking = false, silent = false;
   gold.entries.forEach((g, i) => {
     const p = pred.entries[i];
     blocking ||= p.blocking;
@@ -79,10 +82,13 @@ export function compare(gold, pred) {
     if (g.product) fields.push('quantity');
     if (g.type === 'cash_sale' || g.type === 'collection') fields.push('payment_mode');
     if (g.type === 'expense') fields.push('category');
-    for (const f of fields) if (!same(g[f], p[f])) wrong.push(f);
+    for (const f of fields) if (!same(g[f], p[f])) {
+      wrong.push(f);
+      if (!p.blocking) silent = true;
+    }
   });
   const exact = wrong.length === 0;
-  return { exact, autosave: exact && !blocking, wrong };
+  return { exact, autosave: exact && !blocking, silent, wrong };
 }
 
 /** Score examples; returns a report object. */
@@ -92,8 +98,8 @@ export function score(examples) {
   const fields = {};
   const failures = [];
   const bump = (dim, k, res) => {
-    const g = ((groups[dim] ||= {})[k] ||= { n: 0, exact: 0, autosave: 0 });
-    g.n++; g.exact += res.exact; g.autosave += res.autosave;
+    const g = ((groups[dim] ||= {})[k] ||= { n: 0, exact: 0, autosave: 0, silent: 0 });
+    g.n++; g.exact += res.exact; g.autosave += res.autosave; g.silent += res.silent;
   };
   for (const ex of examples) {
     const res = compare(ex.label, predicted(parseUtterance(ex.text, envFor(ex.context))));
@@ -104,7 +110,7 @@ export function score(examples) {
     bump('noise', ex.meta.noise.length ? 'noisy' : 'clean', res);
     bump('template', ex.meta.template, res);
     for (const f of res.wrong) fields[f] = (fields[f] || 0) + 1;
-    if (!res.exact) failures.push({ id: ex.id, template: ex.meta.template, text: ex.text, gold: ex.label, wrong: res.wrong });
+    if (!res.exact) failures.push({ id: ex.id, template: ex.meta.template, text: ex.text, gold: ex.label, wrong: res.wrong, silent: res.silent });
   }
   return { n: examples.length, groups, wrongFields: fields, failures };
 }
@@ -112,7 +118,7 @@ export function score(examples) {
 function pct(a, n) { return n ? `${((100 * a) / n).toFixed(1)}%` : '-'; }
 
 function print(rep) {
-  const line = (k, g) => console.log(`  ${k.padEnd(32)} ${String(g.n).padStart(6)}   exact ${pct(g.exact, g.n).padStart(6)}   autosave ${pct(g.autosave, g.n).padStart(6)}`);
+  const line = (k, g) => console.log(`  ${k.padEnd(32)} ${String(g.n).padStart(6)}   exact ${pct(g.exact, g.n).padStart(6)}   autosave ${pct(g.autosave, g.n).padStart(6)}   silent-wrong ${String(g.silent).padStart(3)}`);
   for (const dim of ['all', 'intent', 'style', 'policy', 'noise']) {
     console.log(dim);
     Object.entries(rep.groups[dim]).sort((a, b) => b[1].n - a[1].n).forEach(([k, g]) => line(k, g));

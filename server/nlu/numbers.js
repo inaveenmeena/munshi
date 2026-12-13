@@ -137,10 +137,13 @@ function readNumber(tokens, start) {
         const strongNext = nx in MULTIPLIERS || nx in UNITS || nx in WORDS || ['rupaye', 'rupay', 'rupye', 'rupis', 'rs', 'rupees'].includes(nx);
         // "udhaar liya saath ka" is ₹60; "uske saath ka" is "with him"
         const prev = tokens[i - 1] || '';
-        const sixtyOf = (t === 'sath' && ['ka', 'ki'].includes(nx) && !/^(ke|uske|unke|iske|inke|mere|tere|apne|hamare|tumhare)$/.test(prev))
+        // "Rs saath", "for saat": after a price word it can only be money
+        if (prev === 'rs' || prev === 'for') { /* a number */ } else {
+        const sixtyOf = ((t === 'sath' || t === 'sat') && ['ka', 'ki'].includes(nx) && !/^(ke|uske|unke|iske|inke|mere|tere|apne|hamare|tumhare)$/.test(prev))
           // "anda diya saat ka": a price right after the verb
           || (['ka', 'ki'].includes(nx) && /^(diya|diye|di|liya|liye|li|becha|bechi|beche|kharida|kharide)$/.test(prev));
         if (!strongNext && !sixtyOf) break;
+        }
       }
       // Two bare values in a row ("500 300") are two numbers, not one.
       if (any && current !== 0 && (lastWasDigit || dv != null) && !(afterHundred && dv != null && dv < 100 && !lastWasDigit)) break;

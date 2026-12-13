@@ -74,10 +74,12 @@ function relay(client, req, keyterms) {
   const params = new URLSearchParams({
     model: MODEL,
     language_code: lang,
-    stream_type: 'fast',
+    // Voice Lab can try codemix (English words stay in Latin script) and the slower, steadier
+    // balanced stream. Anything else falls back to the defaults.
+    stream_type: q.get('stream') === 'balanced' ? 'balanced' : 'fast',
     encoding: 'linear16',
     sample_rate: '16000',
-    mode: 'transcribe',
+    mode: q.get('mode') === 'codemix' ? 'codemix' : 'transcribe',
   });
   // keyterms bias the recogniser towards this shop's customer names (saaras:v4, up to 50)
   if (keyterms.length) params.set('keyterms', JSON.stringify(keyterms.slice(0, 50)));

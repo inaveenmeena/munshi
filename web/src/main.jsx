@@ -12,7 +12,10 @@ import './styles.css';
 import { App } from './App.jsx';
 import { Toaster } from './ui.jsx';
 
-createRoot(document.getElementById('root')).render(
+const root = createRoot(document.getElementById('root'));
+// The test page never mounts App, so no shop data, offline queue or save handlers run there.
+if (location.pathname === '/voice-lab') import('./voice-lab/VoiceLab.jsx').then(({ VoiceLab }) => root.render(<VoiceLab />));
+else root.render(
   <Toaster>
     <App />
   </Toaster>,

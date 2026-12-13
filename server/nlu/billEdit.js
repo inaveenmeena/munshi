@@ -5,7 +5,8 @@
 // it a number, and nothing in it says "more" ("ek aur Maggi" is a new line, not an edit).
 // Clauses that are not edits come back as `rest`, to be read as new items the usual way.
 
-import { normalize, findProduct } from './parse.js';
+import { normalize } from './normalize.js';
+import { findProduct } from './entities.js';
 import { findNumbers, MONEY_AFTER, UNITS, wordValue } from './numbers.js';
 
 const REMOVE = /\b(hatao|hata|hatana|hataiye|nikalo|nikal|nikaliye|cancel|remove|delete|kato|kat|katiye|galat|mat)\b|\bnahi (chahiye|lena|liya|diya)\b/;
