@@ -3,6 +3,8 @@
 **A voice-first digital munim for India's kirana shops.**
 Small Business track · Scaler × Wispr Flow: *India Runs on Voice*
 
+**Try it live: [munshi-zpab.onrender.com](https://munshi-zpab.onrender.com)** · runs on Render's free plan, so the first load can take about a minute.
+
 The shopkeeper taps the mic and talks the way they already talk at the counter: *"do kilo cheeni aur teen Maggi … aur ek Parle-G bhi … Ramesh ke khate mein likh do"*. Munshi builds the bill as they speak, puts it on Ramesh's khata, and later answers *"Sabse zyada udhaar kiska hai?"* from the shop's own ledger.
 
 <p align="center">
